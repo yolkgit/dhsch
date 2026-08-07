@@ -15,7 +15,7 @@ const io = new Server(httpServer, { cors: { origin: "*" } });
 const PORT = 3001;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' })); // 파비콘 등 이미지 data URL 수용
 
 const broadcastUpdate = () => io.emit('server:update');
 
@@ -160,6 +160,32 @@ app.put('/api/evaluations', async (req, res) => {
       create: { employeeId, year: parseInt(year), quarter: parseInt(quarter), scores }
     });
     broadcastUpdate(); res.json(ev);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// [설정: 파비콘] SystemSetting 테이블에 data URL로 저장
+app.get('/api/favicon', async (req, res) => {
+  try {
+    const row = await prisma.systemSetting.findUnique({ where: { key: 'favicon' } });
+    res.json({ dataUrl: row ? row.value : null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.put('/api/favicon', async (req, res) => {
+  try {
+    const { dataUrl } = req.body;
+    if (dataUrl === null) {
+      await prisma.systemSetting.deleteMany({ where: { key: 'favicon' } });
+    } else {
+      if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+        return res.status(400).json({ error: '이미지 파일만 등록할 수 있습니다.' });
+      }
+      await prisma.systemSetting.upsert({
+        where: { key: 'favicon' },
+        update: { value: dataUrl },
+        create: { key: 'favicon', value: dataUrl }
+      });
+    }
+    broadcastUpdate(); res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

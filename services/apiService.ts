@@ -39,6 +39,14 @@ export const deleteGoal = async (id: string) => fetch(`${API_BASE_URL}/goals/${i
 export const getEvaluations = async () => (await fetch(`${API_BASE_URL}/evaluations`)).json();
 export const saveEvaluation = async (employeeId: string, year: number, quarter: number, scores: Record<string, number>) => (await fetch(`${API_BASE_URL}/evaluations`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({employeeId, year, quarter, scores}) })).json();
 
+// 설정: 파비콘 (서버 저장 → 모든 사용자에게 적용)
+export const getFavicon = async (): Promise<{ dataUrl: string | null }> => (await fetch(`${API_BASE_URL}/favicon`)).json();
+export const saveFavicon = async (dataUrl: string | null) => {
+  const res = await fetch(`${API_BASE_URL}/favicon`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ dataUrl }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '파비콘 저장 실패');
+  return res.json();
+};
+
 // 관리자 비밀번호 (.env의 VITE_ADMIN_PASSWORD, 빌드 시점에 번들에 포함됨)
 const ADMIN_PASSWORD: string = import.meta.env.VITE_ADMIN_PASSWORD || '';
 export const hasAdminPassword = () => ADMIN_PASSWORD !== '';

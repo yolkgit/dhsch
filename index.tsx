@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect, FC, useRef, useCallback } from 're
 import { createPortal } from 'react-dom';
 import ReactDOM from 'react-dom/client';
 import { Department, Employee, Task, Project, Goal, Evaluation } from './types';
-import { getProjects, getDepartments, getEmployees, addProject, updateProject, deleteProject, addTask, updateTask, deleteTask, updateProjects, updateTaskPositions, hasAdminPassword, verifyAdminPassword, addDepartment, deleteDepartment, addEmployee, deleteEmployee, getGoals, addGoal, updateGoal, deleteGoal, getEvaluations, saveEvaluation } from './services/apiService';
+import { getProjects, getDepartments, getEmployees, addProject, updateProject, deleteProject, addTask, updateTask, deleteTask, updateProjects, updateTaskPositions, hasAdminPassword, verifyAdminPassword, addDepartment, deleteDepartment, addEmployee, deleteEmployee, getGoals, addGoal, updateGoal, deleteGoal, getEvaluations, saveEvaluation, getFavicon, saveFavicon } from './services/apiService';
 import { addDays, getDaysBetween, formatDate } from './utils/dateUtils';
 import { ChevronLeftIcon, ChevronRightIcon, CalendarIcon, FilterIcon, PlusIcon, FolderIcon, ChevronDownIcon, XMarkIcon, PencilIcon, TrashIcon, GripVerticalIcon, SunIcon, MoonIcon } from './components/icons';
 
@@ -17,6 +17,25 @@ const GANTT_COLUMN_WIDTHS_KEY = 'ganttColumnWidths';
 const EXPANDED_PROJECTS_KEY = 'ganttExpandedProjects';
 const MIN_DAYS_IN_VIEW = 30;
 const MIN_COLUMN_WIDTH = 50;
+
+// 서버에 저장된 파비콘을 <head>의 링크에 반영 (null이면 기본 아이콘)
+const applyFavicon = (dataUrl: string | null) => {
+    let link = document.getElementById('app-favicon') as HTMLLinkElement | null;
+    if (!link) {
+        link = document.createElement('link');
+        link.id = 'app-favicon';
+        link.rel = 'icon';
+        document.head.appendChild(link);
+    }
+    if (dataUrl) {
+        const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
+        link.type = mime;
+        link.href = dataUrl;
+    } else {
+        link.type = 'image/svg+xml';
+        link.href = '/vite.svg';
+    }
+};
 
 interface UISettings {
     dayWidth: number;
@@ -146,9 +165,66 @@ const SettingsModal: FC<SettingsModalProps> = ({ isOpen, onClose, settings, setS
     const [newEmpName, setNewEmpName] = useState('');
     const [newEmpDeptId, setNewEmpDeptId] = useState('');
 
+    // 파비콘 설정
+    const [favicon, setFavicon] = useState<string | null>(null);
+    const [faviconBusy, setFaviconBusy] = useState(false);
+    const faviconInputRef = useRef<HTMLInputElement>(null);
+
     useEffect(() => {
         if (departments.length > 0) setNewEmpDeptId(departments[0].id);
     }, [isOpen, departments]);
+
+    useEffect(() => {
+        if (isOpen) getFavicon().then(r => setFavicon(r.dataUrl)).catch(e => console.error('파비콘 로드 실패', e));
+    }, [isOpen]);
+
+    const handleFaviconFile = async (file: File) => {
+        if (!file.type.startsWith('image/')) { alert('이미지 파일만 업로드할 수 있습니다.'); return; }
+        if (file.size > 2 * 1024 * 1024) { alert('2MB 이하의 이미지를 사용해주세요.'); return; }
+        setFaviconBusy(true);
+        try {
+            // 정사각 64px PNG로 리사이즈해서 저장 (SVG는 원본 그대로)
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
+                reader.onload = () => {
+                    const raw = reader.result as string;
+                    if (file.type === 'image/svg+xml') { resolve(raw); return; }
+                    const img = new Image();
+                    img.onerror = () => reject(new Error('이미지를 해석할 수 없습니다.'));
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = 64; canvas.height = 64;
+                        const ctx = canvas.getContext('2d');
+                        if (!ctx) { resolve(raw); return; }
+                        // 비율 유지하며 중앙 맞춤
+                        const scale = Math.min(64 / img.width, 64 / img.height);
+                        const w = img.width * scale, h = img.height * scale;
+                        ctx.drawImage(img, (64 - w) / 2, (64 - h) / 2, w, h);
+                        resolve(canvas.toDataURL('image/png'));
+                    };
+                    img.src = raw;
+                };
+                reader.readAsDataURL(file);
+            });
+            await saveFavicon(dataUrl);
+            setFavicon(dataUrl);
+            applyFavicon(dataUrl);
+        } catch (e: any) {
+            console.error(e);
+            alert('파비콘 설정 실패: ' + (e?.message || e));
+        } finally { setFaviconBusy(false); }
+    };
+
+    const handleFaviconReset = async () => {
+        setFaviconBusy(true);
+        try {
+            await saveFavicon(null);
+            setFavicon(null);
+            applyFavicon(null);
+        } catch (e: any) { console.error(e); alert('초기화 실패: ' + (e?.message || e)); }
+        finally { setFaviconBusy(false); }
+    };
 
     const copySql = () => {
         const sql = `
@@ -233,6 +309,25 @@ CREATE TABLE IF NOT EXISTS system_settings (
             <div className="space-y-8 pb-32">
                 {activeTab === 'general' ? (
                     <>
+                    <section className="space-y-5">
+                        <h4 className="text-xs font-bold text-sky-500 dark:text-sky-400 uppercase tracking-widest border-b border-sky-500/20 dark:border-sky-400/20 pb-2">파비콘 (브라우저 탭 아이콘)</h4>
+                        <div className="flex items-center gap-4">
+                            <div className="w-16 h-16 shrink-0 rounded-xl bg-gray-100 dark:bg-gray-700/50 border border-gray-300 dark:border-gray-600 flex items-center justify-center overflow-hidden">
+                                {favicon
+                                    ? <img src={favicon} alt="파비콘 미리보기" className="w-10 h-10 object-contain" />
+                                    : <span className="text-[10px] font-bold text-gray-400 text-center leading-tight">기본<br/>아이콘</span>}
+                            </div>
+                            <div className="flex-grow space-y-2">
+                                <div className="flex gap-2">
+                                    <button type="button" onClick={() => faviconInputRef.current?.click()} disabled={faviconBusy} className="px-4 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-all">{faviconBusy ? '처리 중...' : '이미지 올리기'}</button>
+                                    {favicon && <button type="button" onClick={handleFaviconReset} disabled={faviconBusy} className="px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 text-gray-600 dark:text-gray-300 text-xs font-bold rounded-lg transition-all">기본값으로</button>}
+                                </div>
+                                <p className="text-[11px] text-gray-500 leading-relaxed">PNG·JPG·SVG 지원 (2MB 이하). 정사각형 이미지를 권장하며, 64×64로 자동 변환되어 모든 사용자에게 적용됩니다.</p>
+                            </div>
+                            <input ref={faviconInputRef} type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFaviconFile(f); e.target.value = ''; }} />
+                        </div>
+                    </section>
+
                     <section className="space-y-5">
                         <h4 className="text-xs font-bold text-rose-500 dark:text-rose-400 uppercase tracking-widest border-b border-rose-500/20 dark:border-rose-400/20 pb-2">보안 설정</h4>
                         <div className="space-y-3">
@@ -1800,6 +1895,11 @@ const App: FC = () => {
     useEffect(() => {
         loadData();
     }, [loadData]);
+
+    // 저장된 파비콘 적용
+    useEffect(() => {
+        getFavicon().then(r => { if (r.dataUrl) applyFavicon(r.dataUrl); }).catch(e => console.error('파비콘 로드 실패', e));
+    }, []);
 
     const { employeeMap, departmentMap } = useMemo(() => {
         const eMap = new Map(employees.map(e => [e.id, e]));
