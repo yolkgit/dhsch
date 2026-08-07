@@ -1408,17 +1408,29 @@ const TaskBar: FC<{
     const endDate = new Date(task.endDate);
 
     // 일정 목록: 저장된 segments가 있으면 사용, 없으면 시작~종료 단일 구간
+    // daysBefore = 앞선 일정들의 총 일수 → 진행률을 전체 일정 기준으로 배분하는 데 사용
+    let cumulativeDays = 0;
     const segments = (Array.isArray(task.segments) && task.segments.length > 0
         ? [...task.segments].sort((a, b) => a.start.localeCompare(b.start))
         : [{ start: formatDate(startDate), end: formatDate(endDate) }]
     ).map(s => {
         const sd = new Date(s.start), ed = new Date(s.end);
+        const durDays = getDaysBetween(sd, ed);
+        const daysBefore = cumulativeDays;
+        cumulativeDays += durDays;
         return {
             ...s,
+            durDays,
+            daysBefore,
             left: (getDaysBetween(viewStartDate, sd) - 1) * dayWidth,
             width: getDaysBetween(sd, ed) * dayWidth - 4
         };
     });
+    const totalDays = cumulativeDays || 1;
+    // 진행률(%)을 일수로 환산 → 각 구간이 날짜만큼 순서대로 채워짐
+    const filledDays = (task.progress / 100) * totalDays;
+    const segmentFill = (s: { daysBefore: number; durDays: number }) =>
+        Math.max(0, Math.min(1, (filledDays - s.daysBefore) / s.durDays)) * 100;
 
     const left = segments[0].left;
     const lastSeg = segments[segments.length - 1];
@@ -1437,7 +1449,12 @@ const TaskBar: FC<{
                 {segments.length > 1
                     ? <div className="space-y-1">{segments.map((s, i) => (
                         <div key={i}>
-                            <div className="flex items-center justify-between"><span className="opacity-50">일정 {i + 1}</span> <span>{s.start} ~ {s.end}</span></div>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="opacity-50">일정 {i + 1}</span>
+                                <span className="flex items-center gap-1.5">{s.start} ~ {s.end}
+                                    <span className="text-gray-900 dark:text-white tabular-nums">{Math.round(segmentFill(s))}%</span>
+                                </span>
+                            </div>
                             {s.note && <p className="normal-case tracking-normal text-gray-700 dark:text-gray-200 font-medium pl-2 mt-0.5">· {s.note}</p>}
                         </div>
                     ))}</div>
@@ -1467,9 +1484,19 @@ const TaskBar: FC<{
         const updateProgress = (clientX: number) => {
             if(!barRef.current) return;
             const rect = barRef.current.getBoundingClientRect();
-            let newProgress = ((clientX - rect.left) / rect.width) * 100;
-            newProgress = Math.max(0, Math.min(100, Math.round(newProgress)));
-            onProgressChange(newProgress);
+            // 마우스 위치를 타임라인 절대 좌표로 환산 후, 해당 날짜까지의 누적 일수로 진행률 계산
+            const absX = (clientX - rect.left) + left;
+            let dayPos = totalDays; // 마지막 구간보다 오른쪽이면 100%
+            for (const s of segments) {
+                if (absX < s.left) { dayPos = s.daysBefore; break; }            // 구간 사이 공백 → 앞 구간 끝까지
+                if (absX <= s.left + s.width) {                                  // 구간 내부 → 날짜 비례
+                    dayPos = s.daysBefore + Math.min(s.durDays, (absX - s.left) / dayWidth);
+                    break;
+                }
+            }
+            // 날짜(일) 경계로 스냅 → 진행률이 항상 특정 날짜와 일치
+            dayPos = Math.max(0, Math.min(totalDays, Math.round(dayPos)));
+            onProgressChange(Math.round((dayPos / totalDays) * 100));
         };
         const handleMouseMove = (moveEvent: MouseEvent) => { if (isDraggingRef.current) updateProgress(moveEvent.clientX); };
         const handleMouseUp = () => { isDraggingRef.current = false; document.removeEventListener('mousemove', handleMouseMove); document.removeEventListener('mouseup', handleMouseUp); };
@@ -1490,7 +1517,7 @@ const TaskBar: FC<{
                         )}
                         {segments.map((s, i) => (
                             <div key={i} className="absolute top-0 h-full rounded-xl bg-white dark:bg-gray-800/90 shadow-md dark:shadow-2xl group-hover:ring-2 group-hover:ring-indigo-500/40 dark:group-hover:ring-white/40 transition-all duration-300 flex items-center overflow-hidden border border-gray-200 dark:border-white/5" style={{ left: s.left - left, width: Math.max(dayWidth * 0.5, s.width) }}>
-                                <div className={`h-full ${task.color} pointer-events-none transition-all duration-500 opacity-80 dark:opacity-70`} style={{ width: `${task.progress}%` }}></div>
+                                <div className={`h-full ${task.color} pointer-events-none transition-all duration-500 opacity-80 dark:opacity-70`} style={{ width: `${segmentFill(s)}%` }}></div>
                                 {/* 첫 구간은 태스크명이 겹치므로 두 번째 구간부터 일정 내용 표시 */}
                                 {i > 0 && s.note && (
                                     <div className="absolute inset-0 flex items-center px-3 pointer-events-none">
