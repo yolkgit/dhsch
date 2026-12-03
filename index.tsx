@@ -1015,19 +1015,19 @@ const PRINT_CSS = `
 #print-sheet table.ps-form { width:100%; border-collapse:collapse; table-layout:fixed; margin-bottom:3mm; }
 #print-sheet table.ps-form td, #print-sheet table.ps-form th { border:0.5pt solid #334155; padding:1mm;
     font-size:8pt; text-align:center; vertical-align:middle; word-break:keep-all; }
-#print-sheet .pf-logo { padding:1.5mm 1mm !important; }
-#print-sheet .pf-logo-img { height:11mm; max-width:28mm; object-fit:contain; display:block; margin:0 auto 1mm auto; }
-#print-sheet .pf-corp-kr { font-size:11pt; font-weight:800; letter-spacing:-0.2pt; color:#1e3a8a; line-height:1.2; }
-#print-sheet .pf-corp-en { font-size:5.5pt; font-weight:800; letter-spacing:0; color:#334155; margin-top:0.5mm; white-space:nowrap; }
-#print-sheet .pf-title { font-size:20pt; font-weight:800; letter-spacing:0.35em; text-indent:0.35em; }
+#print-sheet .pf-logo { padding:2mm 1.5mm !important; }
+#print-sheet .pf-logo-img { height:14mm; max-width:30mm; object-fit:contain; display:block; margin:0 auto; }
+#print-sheet .pf-corp-kr { font-size:13pt; font-weight:800; letter-spacing:-0.2pt; color:#1e3a8a; line-height:1.2; }
+#print-sheet .pf-head-cell { padding:2.5mm 3mm !important; }
+#print-sheet .pf-title { font-size:19pt; font-weight:800; letter-spacing:0.35em; text-indent:0.35em; line-height:1.2; }
+#print-sheet .pf-title-rule { width:28mm; height:0; border-top:0.6pt solid #94a3b8; margin:1.6mm auto; }
 #print-sheet .pf-h { background:#eef2f7; font-weight:800; color:#1e293b; }
 #print-sheet .pf-appr { background:#eef2f7; font-weight:800; line-height:1.15; padding:1mm 0 !important; }
 #print-sheet .pf-grade { font-size:14pt; font-weight:800; }
 #print-sheet .pf-sign { height:13mm; vertical-align:bottom !important; padding:0 1.5mm 1mm 1.5mm !important; }
 #print-sheet .pf-slash { display:block; border-top:0.3pt dotted #94a3b8; padding-top:0.6mm; font-size:7pt; color:#94a3b8; }
-#print-sheet .pf-item { background:#eef2f7; font-weight:800; font-size:11pt; }
-#print-sheet .pf-pname { font-size:12pt; font-weight:800; letter-spacing:-0.2pt; line-height:1.25; }
-#print-sheet .pf-pdesc { font-size:7pt; color:#475569; font-weight:700; margin-top:0.8mm; }
+#print-sheet .pf-pname { font-size:12pt; font-weight:800; letter-spacing:-0.2pt; line-height:1.3; }
+#print-sheet .pf-pdesc { font-size:7pt; color:#475569; font-weight:700; margin-top:1mm; }
 #print-sheet .pf-v { font-weight:700; }
 #print-sheet table.ps-table { width:100%; border-collapse:collapse; table-layout:fixed; }
 #print-sheet table.ps-table th, #print-sheet table.ps-table td { border:0.4pt solid #94a3b8; padding:1mm 1.2mm;
@@ -1180,9 +1180,15 @@ const PrintPreviewModal: FC<{
                                         {logoSrc
                                             ? <img className="pf-logo-img" src={logoSrc} alt="" />
                                             : <div className="pf-corp-kr">다현산업</div>}
-                                        <div className="pf-corp-en">DAHYEON INDUSTRY CO.,LTD.</div>
                                     </td>
-                                    <td className="pf-title" colSpan={2} rowSpan={2}>일 정 표</td>
+                                    <td className="pf-head-cell" colSpan={2} rowSpan={4}>
+                                        <div className="pf-title">일 정 표</div>
+                                        <div className="pf-title-rule" />
+                                        <div className="pf-pname">{project.name}</div>
+                                        <div className="pf-pdesc">
+                                            {tasks.length ? `${formatDate(pStart)} ~ ${formatDate(pEnd)} (${spanDays}일)  ·  태스크 ${tasks.length}건  ·  완료 ${doneCount}건` : '등록된 태스크 없음'}
+                                        </div>
+                                    </td>
                                     <th className="pf-h" colSpan={2}>진행률</th>
                                     <th className="pf-appr" rowSpan={2}>결<br />재</th>
                                     <th className="pf-h">작 성</th>
@@ -1196,13 +1202,6 @@ const PrintPreviewModal: FC<{
                                     <td className="pf-sign"><span className="pf-slash">/</span></td>
                                 </tr>
                                 <tr>
-                                    <td className="pf-item" rowSpan={2}>Item</td>
-                                    <td rowSpan={2}>
-                                        <div className="pf-pname">{project.name}</div>
-                                        <div className="pf-pdesc">
-                                            {tasks.length ? `${formatDate(pStart)} ~ ${formatDate(pEnd)} (${spanDays}일)  ·  태스크 ${tasks.length}건  ·  완료 ${doneCount}건` : '등록된 태스크 없음'}
-                                        </div>
-                                    </td>
                                     <th className="pf-h">책임자</th>
                                     <td className="pf-v">{topOwner}</td>
                                     <th className="pf-h" colSpan={2}>작성일자</th>
