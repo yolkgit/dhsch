@@ -117,6 +117,12 @@ const CogIcon = ({ className }: { className?: string }) => (
     </svg>
 );
 
+const PrinterIcon = ({ className }: { className?: string }) => (
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className={className}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z" />
+    </svg>
+);
+
 const ChartBarIcon = ({ className }: { className?: string }) => (
     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className={className}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
@@ -947,6 +953,251 @@ const ConfirmationModal: FC<{
     );
 };
 
+// --- 프로젝트 일정표 인쇄 (A4 가로) ---
+
+const PRINT_CSS = `
+#print-sheet { width: 297mm; padding: 8mm; background:#fff; color:#111827; box-sizing:border-box;
+    font-family:'Pretendard', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+#print-sheet .ps-head { display:flex; align-items:flex-end; justify-content:space-between; gap:8mm; margin-bottom:3mm;
+    border-bottom:1pt solid #1e293b; padding-bottom:2.5mm; }
+#print-sheet .ps-title { font-size:16pt; font-weight:800; letter-spacing:-0.3pt; line-height:1.2; margin:0; }
+#print-sheet .ps-sub { font-size:8pt; color:#64748b; font-weight:700; letter-spacing:1pt; margin:0 0 1mm 0; }
+#print-sheet .ps-meta { border-collapse:collapse; font-size:8pt; }
+#print-sheet .ps-meta th { background:#f1f5f9; font-weight:700; color:#475569; text-align:center;
+    border:0.4pt solid #cbd5e1; padding:0.8mm 2mm; white-space:nowrap; }
+#print-sheet .ps-meta td { border:0.4pt solid #cbd5e1; padding:0.8mm 2.5mm; font-weight:700; white-space:nowrap; }
+#print-sheet table.ps-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+#print-sheet table.ps-table th, #print-sheet table.ps-table td { border:0.4pt solid #94a3b8; padding:1mm 1.2mm;
+    font-size:7.5pt; line-height:1.35; vertical-align:middle; word-break:break-word; }
+#print-sheet table.ps-table thead { display:table-header-group; }
+#print-sheet table.ps-table thead th { background:#e8edf7; font-weight:800; text-align:center; color:#1e293b; font-size:7pt; }
+#print-sheet table.ps-table tbody tr { break-inside:avoid; page-break-inside:avoid; }
+#print-sheet table.ps-table tbody tr:nth-child(even) td { background:#fafbfd; }
+#print-sheet .ps-c { text-align:center; }
+#print-sheet .ps-date { text-align:center; white-space:nowrap; font-variant-numeric:tabular-nums; }
+#print-sheet .ps-name { font-weight:700; }
+#print-sheet .ps-gantt { padding:0 !important; }
+#print-sheet .ps-gantt-inner { position:relative; height:6mm; }
+#print-sheet .ps-grid { position:absolute; inset:0; display:flex; }
+#print-sheet .ps-grid > span { border-right:0.3pt solid #e2e8f0; display:block; height:100%; }
+#print-sheet .ps-link { position:absolute; top:3mm; height:0; border-top:0.6pt dashed; }
+#print-sheet .ps-bar { position:absolute; top:1.3mm; height:3.4mm; border-radius:0.8mm; overflow:hidden; background:#fff; }
+#print-sheet .ps-bar-fill { height:100%; }
+#print-sheet .ps-desc { font-size:7pt; color:#334155; }
+#print-sheet .ps-note { color:#475569; }
+#print-sheet .ps-empty { padding:10mm; text-align:center; color:#64748b; font-weight:700; }
+#print-sheet .ps-foot { margin-top:3mm; display:flex; justify-content:space-between; font-size:7pt; color:#64748b; font-weight:700; }
+
+@media print {
+    @page { size: A4 landscape; margin: 8mm; }
+    html, body { position:static !important; overflow:visible !important; height:auto !important;
+        width:auto !important; background:#fff !important; }
+    #root { display:none !important; }
+    .print-overlay { position:static !important; display:block !important; padding:0 !important; margin:0 !important;
+        background:none !important; backdrop-filter:none !important; overflow:visible !important; }
+    .print-shell { position:static !important; max-width:none !important; width:auto !important; margin:0 !important;
+        box-shadow:none !important; border:0 !important; border-radius:0 !important; background:#fff !important; }
+    .print-body { max-height:none !important; overflow:visible !important; padding:0 !important; background:#fff !important; }
+    #print-sheet { width:100% !important; padding:0 !important; box-shadow:none !important; }
+    .no-print { display:none !important; }
+}`;
+
+const PrintPreviewModal: FC<{
+    project: Project | null;
+    onClose: () => void;
+    employeeMap: Map<string, Employee>;
+    departmentMap: Map<string, Department>;
+}> = ({ project, onClose, employeeMap, departmentMap }) => {
+    if (!project) return null;
+
+    const tasks = project.tasks || [];
+    const hex = colorToHex(project.color);
+    const today = formatDate(new Date());
+    const shortDate = (d: string) => d.slice(2);   // 2026-12-03 -> 26-12-03 (칸 폭에 맞춤)
+
+    // 태스크별 일정 구간 (segments 없으면 시작~종료 1개)
+    const segsOf = (t: Task) => (Array.isArray(t.segments) && t.segments.length > 0
+        ? [...t.segments].sort((a, b) => a.start.localeCompare(b.start))
+        : [{ start: formatDate(new Date(t.startDate)), end: formatDate(new Date(t.endDate)), note: undefined as string | undefined }]);
+
+    const pStart = tasks.length ? new Date(Math.min(...tasks.map(t => new Date(t.startDate).getTime()))) : new Date();
+    const pEnd = tasks.length ? new Date(Math.max(...tasks.map(t => new Date(t.endDate).getTime()))) : new Date();
+    const spanDays = tasks.length ? getDaysBetween(pStart, pEnd) : 0;
+    // 기간에 따라 간트 눈금을 일/주/월로 자동 선택 (칸이 너무 촘촘해지지 않도록)
+    const unit: 'day' | 'week' | 'month' = spanDays <= 31 ? 'day' : spanDays <= 190 ? 'week' : 'month';
+
+    const cols: { start: Date; days: number }[] = [];
+    if (tasks.length) {
+        if (unit === 'day') {
+            for (let i = 0; i < spanDays; i++) cols.push({ start: addDays(pStart, i), days: 1 });
+        } else if (unit === 'week') {
+            let cur = snapToViewMode(pStart, 'week');
+            while (cur.getTime() <= pEnd.getTime()) { cols.push({ start: cur, days: 7 }); cur = addDays(cur, 7); }
+        } else {
+            let cur = new Date(pStart.getFullYear(), pStart.getMonth(), 1);
+            while (cur.getTime() <= pEnd.getTime()) {
+                cols.push({ start: cur, days: new Date(cur.getFullYear(), cur.getMonth() + 1, 0).getDate() });
+                cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+            }
+        }
+    }
+    const chartStart = cols.length ? cols[0].start : pStart;
+    const chartDays = cols.reduce((s, c) => s + c.days, 0) || 1;
+    const pctAt = (d: Date) => ((getDaysBetween(chartStart, d) - 1) / chartDays) * 100;
+
+    // 상단 묶음 헤더 (일/주 눈금은 월로, 월 눈금은 연도로 묶음)
+    const groups: { key: string; label: string; span: number }[] = [];
+    cols.forEach(c => {
+        const key = unit === 'month' ? String(c.start.getFullYear()) : `${c.start.getFullYear()}-${c.start.getMonth()}`;
+        const label = unit === 'month' ? `${c.start.getFullYear()}년` : `${c.start.getMonth() + 1}월`;
+        const last = groups[groups.length - 1];
+        if (last && last.key === key) last.span++;
+        else groups.push({ key, label, span: 1 });
+    });
+    const colLabel = (c: { start: Date }) => unit === 'month' ? `${c.start.getMonth() + 1}월` : String(c.start.getDate());
+
+    const doneCount = tasks.filter(t => t.progress === 100).length;
+    const avgProgress = tasks.length ? Math.round(tasks.reduce((s, t) => s + (t.progress || 0), 0) / tasks.length) : 0;
+    const ganttW = 83, descW = 65;
+
+    return createPortal(
+        <div className="print-overlay fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-start justify-center p-4 overflow-auto" onClick={onClose}>
+            <style>{PRINT_CSS}</style>
+            <div className="print-shell bg-gray-200 dark:bg-gray-800 rounded-2xl shadow-2xl my-2 max-w-[96vw]" onClick={e => e.stopPropagation()}>
+                <div className="no-print flex items-center justify-between gap-6 px-5 py-3 border-b border-gray-300 dark:border-gray-700">
+                    <div>
+                        <h3 className="font-black text-gray-900 dark:text-white tracking-tight">인쇄 미리보기</h3>
+                        <p className="text-[11px] font-bold text-gray-500">{project.name} · A4 가로 · {unit === 'day' ? '일' : unit === 'week' ? '주' : '월'} 단위 눈금</p>
+                    </div>
+                    <div className="flex gap-2">
+                        <button onClick={() => window.print()} className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black rounded-xl transition-all shadow-lg shadow-indigo-500/20 active:scale-95">인쇄하기</button>
+                        <button onClick={onClose} className="px-4 py-2.5 bg-gray-300 dark:bg-gray-700 hover:bg-gray-400 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 text-xs font-black rounded-xl transition-all">닫기</button>
+                    </div>
+                </div>
+                <div className="print-body p-4 overflow-auto" style={{ maxHeight: '78vh' }}>
+                    <div id="print-sheet" className="shadow-lg">
+                        <div className="ps-head">
+                            <div>
+                                <p className="ps-sub">PROJECT SCHEDULE</p>
+                                <h1 className="ps-title">{project.name}</h1>
+                            </div>
+                            <table className="ps-meta">
+                                <tbody>
+                                    <tr>
+                                        <th>기간</th><td>{tasks.length ? `${formatDate(pStart)} ~ ${formatDate(pEnd)} (${spanDays}일)` : '-'}</td>
+                                        <th>태스크</th><td>{tasks.length}건 (완료 {doneCount}건)</td>
+                                    </tr>
+                                    <tr>
+                                        <th>진행률</th><td>{avgProgress}%</td>
+                                        <th>출력일</th><td>{today}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {tasks.length === 0 ? (
+                            <div className="ps-empty">등록된 태스크가 없습니다.</div>
+                        ) : (
+                        <table className="ps-table">
+                            <colgroup>
+                                <col style={{ width: '7mm' }} /><col style={{ width: '44mm' }} />
+                                <col style={{ width: '15mm' }} /><col style={{ width: '15mm' }} />
+                                <col style={{ width: '16mm' }} /><col style={{ width: '16mm' }} />
+                                <col style={{ width: '9mm' }} /><col style={{ width: '11mm' }} />
+                                {cols.map((_, i) => <col key={i} style={{ width: `${ganttW / cols.length}mm` }} />)}
+                                <col style={{ width: `${descW}mm` }} />
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th rowSpan={2}>No</th>
+                                    <th rowSpan={2}>태스크</th>
+                                    <th rowSpan={2}>부서</th>
+                                    <th rowSpan={2}>담당</th>
+                                    <th colSpan={2}>일정</th>
+                                    <th rowSpan={2}>일수</th>
+                                    <th rowSpan={2}>진행</th>
+                                    {groups.map((g, i) => <th key={i} colSpan={g.span}>{g.label}</th>)}
+                                    <th rowSpan={2}>상세 내용</th>
+                                </tr>
+                                <tr>
+                                    <th>시작</th>
+                                    <th>종료</th>
+                                    {cols.map((c, i) => <th key={i}>{colLabel(c)}</th>)}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {tasks.map((t, idx) => {
+                                    const emp = employeeMap.get(t.employeeId);
+                                    const dept = emp ? departmentMap.get(emp.departmentId) : undefined;
+                                    const segs = segsOf(t);
+                                    let before = 0;
+                                    const segInfo = segs.map(s => {
+                                        const days = getDaysBetween(new Date(s.start), new Date(s.end));
+                                        const item = { ...s, days, before };
+                                        before += days;
+                                        return item;
+                                    });
+                                    const totalD = before || 1;
+                                    const filledDays = (t.progress / 100) * totalD;   // 진행률을 전체 일수로 환산 (화면과 동일)
+                                    const tHex = colorToHex(t.color);
+                                    const first = segInfo[0], last = segInfo[segInfo.length - 1];
+                                    const linkL = pctAt(new Date(first.start));
+                                    const linkR = pctAt(addDays(new Date(last.end), 1));
+                                    return (
+                                        <tr key={t.id}>
+                                            <td className="ps-c">{idx + 1}</td>
+                                            <td className="ps-name">{t.name}</td>
+                                            <td className="ps-c">{dept?.name || '-'}</td>
+                                            <td className="ps-c">{emp?.name || '-'}</td>
+                                            <td className="ps-date">{shortDate(first.start)}</td>
+                                            <td className="ps-date">{shortDate(last.end)}</td>
+                                            <td className="ps-c">{totalD}</td>
+                                            <td className="ps-c">{t.progress}%</td>
+                                            <td className="ps-gantt" colSpan={cols.length}>
+                                                <div className="ps-gantt-inner">
+                                                    <div className="ps-grid">
+                                                        {cols.map((c, i) => <span key={i} style={{ width: `${(c.days / chartDays) * 100}%` }} />)}
+                                                    </div>
+                                                    {segInfo.length > 1 && (
+                                                        <div className="ps-link" style={{ left: `${linkL}%`, width: `${Math.max(0, linkR - linkL)}%`, borderColor: tHex }} />
+                                                    )}
+                                                    {segInfo.map((s, i) => {
+                                                        const l = pctAt(new Date(s.start));
+                                                        const w = (s.days / chartDays) * 100;
+                                                        const fill = Math.max(0, Math.min(1, (filledDays - s.before) / s.days)) * 100;
+                                                        return (
+                                                            <div key={i} className="ps-bar" style={{ left: `${l}%`, width: `${Math.max(0.7, w)}%`, border: `0.5pt solid ${tHex}`, backgroundColor: `${tHex}26` }}>
+                                                                <div className="ps-bar-fill" style={{ width: `${fill}%`, background: tHex }} />
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </td>
+                                            <td className="ps-desc">
+                                                {t.description && <div>{t.description}</div>}
+                                                {segInfo.filter(s => s.note).map((s, i) => (
+                                                    <div key={i} className="ps-note">· {s.start.slice(5).replace('-', '/')}~{s.end.slice(5).replace('-', '/')} {s.note}</div>
+                                                ))}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                        )}
+
+                        <div className="ps-foot">
+                            <span>다현산업 일정 플래너</span>
+                            <span>출력일 {today}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+};
+
 // --- Main Components ---
 
 // 등급별 대표 색상 (링·배지·차트 공용)
@@ -1692,6 +1943,7 @@ const GanttView: FC<{
     onTaskProgressChange: (projectId: string, taskId: string, progress: number) => void;
     onEditProject: (project: Project) => void;
     onDeleteProject: (project: Project) => void;
+    onPrintProject: (project: Project) => void;
     onEditTask: (task: Task, projectId: string) => void;
     onDeleteTask: (task: Task, projectId: string) => void;
     columnWidths: typeof DEFAULT_COLUMN_WIDTHS;
@@ -1699,7 +1951,7 @@ const GanttView: FC<{
     onReorderProjects: (draggedId: string, targetId: string) => void;
     onReorderTasks: (projectId: string, draggedId: string, targetId: string) => void;
     uiSettings: UISettings;
-}> = ({ projects, timelineDates, viewMode, viewStartDate, todayString, employeeMap, departmentMap, expandedProjects, toggleProjectExpansion, onAddTaskClick, onAddProjectClick, onTaskProgressChange, onEditProject, onDeleteProject, onEditTask, onDeleteTask, columnWidths, setColumnWidths, onReorderProjects, onReorderTasks, uiSettings }) => {
+}> = ({ projects, timelineDates, viewMode, viewStartDate, todayString, employeeMap, departmentMap, expandedProjects, toggleProjectExpansion, onAddTaskClick, onAddProjectClick, onTaskProgressChange, onEditProject, onDeleteProject, onPrintProject, onEditTask, onDeleteTask, columnWidths, setColumnWidths, onReorderProjects, onReorderTasks, uiSettings }) => {
     
     const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
     const [draggedTaskId, setDraggedTaskId] = useState<{pid: string, tid: string} | null>(null);
@@ -1766,7 +2018,7 @@ const GanttView: FC<{
                                     </div>
                                     {visibleColumnWidths.department > 0 && <div style={{ width: visibleColumnWidths.department }} className="border-l border-gray-200 dark:border-gray-800/40" />}
                                     {visibleColumnWidths.author > 0 && <div style={{ width: visibleColumnWidths.author }} className="relative flex items-center justify-center border-l border-gray-200 dark:border-gray-800/40"><button onClick={(e) => { e.stopPropagation(); onAddTaskClick(project.id); }} className="p-2 rounded-xl text-gray-400 hover:bg-gray-100 dark:text-gray-600 dark:hover:bg-gray-800 hover:text-indigo-600 dark:hover:text-indigo-400 opacity-0 group-hover:opacity-100 transition-all active:scale-90"><PlusIcon className="h-5 w-5" /></button></div>}
-                                    {visibleColumnWidths.progress > 0 && <div style={{ width: visibleColumnWidths.progress }} className="relative border-l border-gray-200 dark:border-gray-800/60 flex items-center justify-center gap-3"><span className="text-[11px] font-black text-indigo-600/70 dark:text-indigo-400/70 group-hover:opacity-0 transition-opacity tracking-widest">{averageProgress}%</span><div className="absolute inset-0 flex items-center justify-center gap-2.5 opacity-0 group-hover:opacity-100 transition-opacity"><button onClick={(e) => { e.stopPropagation(); onEditProject(project); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition-all"><PencilIcon className="h-4 w-4" /></button><button onClick={(e) => { e.stopPropagation(); onDeleteProject(project); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-red-500 dark:hover:text-red-400 transition-all"><TrashIcon className="h-4 w-4" /></button></div></div>}
+                                    {visibleColumnWidths.progress > 0 && <div style={{ width: visibleColumnWidths.progress }} className="relative border-l border-gray-200 dark:border-gray-800/60 flex items-center justify-center gap-3"><span className="text-[11px] font-black text-indigo-600/70 dark:text-indigo-400/70 group-hover:opacity-0 transition-opacity tracking-widest">{averageProgress}%</span><div className="absolute inset-0 flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity"><button onClick={(e) => { e.stopPropagation(); onPrintProject(project); }} title="일정표 인쇄" className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all"><PrinterIcon className="h-4 w-4" /></button><button onClick={(e) => { e.stopPropagation(); onEditProject(project); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition-all"><PencilIcon className="h-4 w-4" /></button><button onClick={(e) => { e.stopPropagation(); onDeleteProject(project); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-red-500 dark:hover:text-red-400 transition-all"><TrashIcon className="h-4 w-4" /></button></div></div>}
                                 </div>
                                 <div className="relative flex-grow h-full bg-indigo-500/[0.01]">
                                     <ProjectBar project={project} viewStartDate={viewStartDate} dayWidth={pxPerDay} barHeight={uiSettings.projectBarHeight} fontSize={uiSettings.fontSize} />
@@ -1908,6 +2160,7 @@ const App: FC = () => {
     // Modals
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [activeView, setActiveView] = useState<'gantt' | 'report'>('gantt');
+    const [printProject, setPrintProject] = useState<Project | null>(null);
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [projectModal, setProjectModal] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null });
     const [taskModal, setTaskModal] = useState<{ open: boolean; task: Task | null; projectId: string | null }>({ open: false, task: null, projectId: null });
@@ -2265,6 +2518,7 @@ const handleTaskSubmit = async (data: { name: string; employeeId: string; segmen
                     onTaskProgressChange={handleProgressChange}
                     onEditProject={(p) => setProjectModal({ open: true, project: p })}
                     onDeleteProject={(p) => setConfirmModal({ open: true, type: 'project', id: p.id, title: '프로젝트 삭제', message: `"${p.name}" 프로젝트와 포함된 모든 태스크를 삭제하시겠습니까?` })}
+                    onPrintProject={(p) => setPrintProject(projects.find(x => x.id === p.id) || p)}
                     onEditTask={(t, pid) => setTaskModal({ open: true, task: t, projectId: pid })}
                     onDeleteTask={(t, pid) => setConfirmModal({ open: true, type: 'task', id: pid, subId: t.id, title: '태스크 삭제', message: `"${t.name}" 태스크를 삭제하시겠습니까?` })}
                     columnWidths={columnWidths}
@@ -2284,6 +2538,7 @@ const handleTaskSubmit = async (data: { name: string; employeeId: string; segmen
             </main>
 
             {/* Modals */}
+            <PrintPreviewModal project={printProject} onClose={() => setPrintProject(null)} employeeMap={employeeMap} departmentMap={departmentMap} />
             <SettingsModal 
                 isOpen={isSettingsOpen} 
                 onClose={() => setIsSettingsOpen(false)} 
