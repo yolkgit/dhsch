@@ -1010,8 +1010,10 @@ const ConfirmationModal: FC<{
 // --- 프로젝트 일정표 인쇄 (A4 가로) ---
 
 const PRINT_CSS = `
-#print-sheet { width: 297mm; padding: 8mm; background:#fff; color:#111827; box-sizing:border-box;
-    font-family:'Pretendard', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+#print-sheet { width: 297mm; min-height: 210mm; padding: 8mm; background:#fff; color:#111827; box-sizing:border-box;
+    font-family:'Pretendard', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    /* 미리보기에서 210mm 마다 쪽 경계선을 보여 준다(인쇄물에는 안 나옴) */
+    background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(210mm - 1px), #cbd5e1 calc(210mm - 1px), #cbd5e1 210mm); }
 #print-sheet table.ps-form { width:100%; border-collapse:collapse; table-layout:fixed; margin-bottom:3mm; }
 #print-sheet table.ps-form td, #print-sheet table.ps-form th { border:0.5pt solid #334155; padding:1mm;
     font-size:8pt; text-align:center; vertical-align:middle; word-break:keep-all; }
@@ -1062,7 +1064,8 @@ const PRINT_CSS = `
     .print-shell { position:static !important; max-width:none !important; width:auto !important; margin:0 !important;
         box-shadow:none !important; border:0 !important; border-radius:0 !important; background:#fff !important; }
     .print-body { max-height:none !important; overflow:visible !important; padding:0 !important; background:#fff !important; }
-    #print-sheet { width:100% !important; padding:0 !important; box-shadow:none !important; }
+    #print-sheet { width:100% !important; min-height:0 !important; padding:0 !important;
+        box-shadow:none !important; background-image:none !important; }
     .no-print { display:none !important; }
 }`;
 
