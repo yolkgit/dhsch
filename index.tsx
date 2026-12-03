@@ -17,6 +17,53 @@ const GANTT_COLUMN_WIDTHS_KEY = 'ganttColumnWidths';
 const EXPANDED_PROJECTS_KEY = 'ganttExpandedProjects';
 const MIN_DAYS_IN_VIEW = 30;
 const MIN_COLUMN_WIDTH = 50;
+const VIEW_MODE_KEY = 'ganttViewMode';
+
+// 플래너 보기 모드: 타임라인 한 칸이 하루/한 주/한 달
+type PlannerViewMode = 'day' | 'week' | 'month';
+type TimelineColumn = { start: Date; days: number };
+
+// 보기 모드별 '하루당 픽셀'. 막대 위치는 항상 이 값으로 계산되므로 날짜가 정확히 맞는다.
+const pxPerDayFor = (mode: PlannerViewMode, dayWidth: number) =>
+    mode === 'day' ? dayWidth
+    : mode === 'week' ? Math.max(56, dayWidth * 1.9) / 7
+    : Math.max(76, dayWidth * 2.6) / 30.4375;
+
+// 주/월 보기는 시작일을 주(일요일)·월 경계에 맞춘다
+const snapToViewMode = (date: Date, mode: PlannerViewMode) => {
+    const d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    if (mode === 'week') d.setDate(d.getDate() - d.getDay());
+    else if (mode === 'month') d.setDate(1);
+    return d;
+};
+
+// 날짜 목록을 보기 모드 단위(일/주/월)로 묶어 타임라인 칸을 만든다
+const buildTimelineColumns = (dates: Date[], mode: PlannerViewMode): TimelineColumn[] => {
+    if (mode === 'day') return dates.map(d => ({ start: d, days: 1 }));
+    const cols: TimelineColumn[] = [];
+    for (const d of dates) {
+        const last = cols[cols.length - 1];
+        const sameGroup = !!last && (mode === 'week'
+            ? getDaysBetween(last.start, d) <= 7
+            : last.start.getFullYear() === d.getFullYear() && last.start.getMonth() === d.getMonth());
+        if (sameGroup) last.days++;
+        else cols.push({ start: d, days: 1 });
+    }
+    return cols;
+};
+
+const columnLabels = (col: TimelineColumn, mode: PlannerViewMode) => {
+    if (mode === 'day') return { top: col.start.toLocaleString('ko-KR', { weekday: 'short' }), bottom: String(col.start.getDate()) };
+    if (mode === 'week') {
+        const end = addDays(col.start, col.days - 1);
+        return { top: `${col.start.getMonth() + 1}월`, bottom: `${col.start.getDate()}~${end.getDate()}` };
+    }
+    return { top: String(col.start.getFullYear()), bottom: `${col.start.getMonth() + 1}월` };
+};
+
+const columnHasToday = (col: TimelineColumn, todayString: string) =>
+    todayString >= formatDate(col.start) && todayString <= formatDate(addDays(col.start, col.days - 1));
 
 // 서버에 저장된 파비콘을 <head>의 링크에 반영 (null이면 기본 아이콘)
 const applyFavicon = (dataUrl: string | null) => {
@@ -1286,20 +1333,33 @@ const Header: FC<{
     setFilter: React.Dispatch<React.SetStateAction<{ departmentId: string; employeeId: string }>>;
     viewStartDate: Date;
     setViewStartDate: React.Dispatch<React.SetStateAction<Date>>;
+    viewMode: PlannerViewMode;
+    setViewMode: (m: PlannerViewMode) => void;
     onOpenSettings: () => void;
     activeView: 'gantt' | 'report';
     setActiveView: React.Dispatch<React.SetStateAction<'gantt' | 'report'>>;
     isOnline: boolean;
     isDarkMode: boolean;
     toggleDarkMode: () => void;
-}> = ({ departments, filter, setFilter, viewStartDate, setViewStartDate, onOpenSettings, activeView, setActiveView, isOnline, isDarkMode, toggleDarkMode }) => {
+}> = ({ departments, filter, setFilter, viewStartDate, setViewStartDate, viewMode, setViewMode, onOpenSettings, activeView, setActiveView, isOnline, isDarkMode, toggleDarkMode }) => {
     const employeesInSelectedDept = useMemo(() => {
         if (filter.departmentId === 'all' || !departments) return [];
         return departments.find(d => d.id === filter.departmentId)?.employees || [];
     }, [filter.departmentId, departments]);
 
-    const handleDateShift = (days: number) => setViewStartDate(currentDate => addDays(currentDate, days));
-    const goToToday = () => { const today = new Date(); today.setDate(today.getDate() - 2); today.setHours(0,0,0,0); setViewStartDate(today); }
+    // 이동 단위는 보기 모드를 따른다 (일간 1주, 주간 4주, 월간 3개월)
+    const handleDateShift = (dir: number) => setViewStartDate(currentDate => {
+        if (viewMode === 'month') {
+            const d = new Date(currentDate);
+            d.setMonth(d.getMonth() + dir * 3);
+            return snapToViewMode(d, 'month');
+        }
+        return addDays(currentDate, dir * (viewMode === 'week' ? 28 : 7));
+    });
+    const goToToday = () => {
+        const today = new Date(); today.setHours(0, 0, 0, 0);
+        setViewStartDate(viewMode === 'day' ? addDays(today, -2) : snapToViewMode(today, viewMode));
+    };
 
     // 달력 아이콘으로 특정 날짜로 바로 이동 (오늘 버튼과 동일하게 선택일이 앞에서 3번째 칸에 오도록 -2일)
     const [isJumpOpen, setIsJumpOpen] = useState(false);
@@ -1307,7 +1367,7 @@ const Header: FC<{
     const handleJump = (dstr: string) => {
         const d = new Date(dstr);
         d.setHours(0, 0, 0, 0);
-        setViewStartDate(addDays(d, -2));
+        setViewStartDate(viewMode === 'day' ? addDays(d, -2) : snapToViewMode(d, viewMode));
     };
 
     return (
@@ -1352,8 +1412,13 @@ const Header: FC<{
                             </select>
                         </div>
                     </div>
+                    <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800/80 rounded-2xl p-1 border border-gray-200 dark:border-gray-700/50 shrink-0 transition-colors">
+                        {([['day', '일간'], ['week', '주간'], ['month', '월간']] as const).map(([m, label]) => (
+                            <button key={m} onClick={() => setViewMode(m)} title={`${label} 보기`} className={`px-3.5 py-2 text-xs font-black rounded-xl transition-all ${viewMode === m ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'}`}>{label}</button>
+                        ))}
+                    </div>
                     <div className="flex items-center justify-between sm:justify-start gap-3 bg-white/50 dark:bg-gray-800/40 rounded-2xl p-1.5 border border-gray-200 dark:border-gray-700/50 transition-colors">
-                        <button onClick={() => handleDateShift(-7)} className="p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-all text-gray-400 hover:text-gray-900 dark:hover:text-white active:scale-90"><ChevronLeftIcon className="h-5 w-5" /></button>
+                        <button onClick={() => handleDateShift(-1)} className="p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-all text-gray-400 hover:text-gray-900 dark:hover:text-white active:scale-90"><ChevronLeftIcon className="h-5 w-5" /></button>
                         <button onClick={goToToday} className="flex items-center gap-2.5 px-5 py-2.5 text-xs font-black uppercase tracking-widest rounded-xl bg-gray-100 dark:bg-gray-700/50 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white shadow-sm">오늘</button>
                         <div className="relative">
                             <button onClick={() => setIsJumpOpen(v => !v)} title="특정 날짜로 이동" className={`p-2.5 rounded-xl transition-all active:scale-90 ${isJumpOpen ? 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-400' : 'hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-400 hover:text-gray-900 dark:hover:text-white'}`}><CalendarIcon className="h-5 w-5" /></button>
@@ -1366,7 +1431,7 @@ const Header: FC<{
                                 </>
                             )}
                         </div>
-                        <button onClick={() => handleDateShift(7)} className="p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-all text-gray-400 hover:text-gray-900 dark:hover:text-white active:scale-90"><ChevronRightIcon className="h-5 w-5" /></button>
+                        <button onClick={() => handleDateShift(1)} className="p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition-all text-gray-400 hover:text-gray-900 dark:hover:text-white active:scale-90"><ChevronRightIcon className="h-5 w-5" /></button>
                     </div>
                 </div>
             </div>
@@ -1374,17 +1439,18 @@ const Header: FC<{
     );
 };
 
-const TimelineHeader: FC<{ dates: Date[], todayString: string; dayWidth: number; fontSize: number }> = ({ dates, todayString, dayWidth, fontSize }) => {
+const TimelineHeader: FC<{ columns: TimelineColumn[]; todayString: string; pxPerDay: number; viewMode: PlannerViewMode; fontSize: number }> = ({ columns, todayString, pxPerDay, viewMode, fontSize }) => {
     return (
         <div className="flex" style={{ height: '100%' }}>
-            {dates.map((date, index) => {
-                const day = date.getDay();
-                const isWeekend = day === 0 || day === 6;
-                const isToday = formatDate(date) === todayString;
+            {columns.map((col, index) => {
+                const { top, bottom } = columnLabels(col, viewMode);
+                const isToday = columnHasToday(col, todayString);
+                // 일간은 주말, 주간·월간은 한 칸씩 번갈아 음영
+                const dim = viewMode === 'day' ? (col.start.getDay() === 0 || col.start.getDay() === 6) : index % 2 === 1;
                 return (
-                    <div key={index} className={`flex-shrink-0 flex flex-col items-center justify-center border-r border-gray-200 dark:border-gray-800 ${isWeekend ? 'bg-gray-100/50 dark:bg-gray-800/40' : ''} ${isToday ? 'bg-yellow-100 dark:bg-yellow-400/10' : ''}`} style={{ width: dayWidth }}>
-                        <div className={`leading-tight uppercase opacity-50 font-black mb-0.5`} style={{ fontSize: fontSize * 0.8 }}>{date.toLocaleString('ko-KR', { weekday: 'short' })}</div>
-                        <div className={`font-black ${isToday ? 'text-yellow-600 dark:text-yellow-400 animate-pulse' : 'text-gray-700 dark:text-gray-300'}`} style={{ fontSize: fontSize }}>{date.getDate()}</div>
+                    <div key={index} className={`flex-shrink-0 flex flex-col items-center justify-center overflow-hidden border-r border-gray-200 dark:border-gray-800 ${dim ? 'bg-gray-100/50 dark:bg-gray-800/40' : ''} ${isToday ? 'bg-yellow-100 dark:bg-yellow-400/10' : ''}`} style={{ width: col.days * pxPerDay }}>
+                        <div className={`leading-tight uppercase opacity-50 font-black mb-0.5 whitespace-nowrap`} style={{ fontSize: fontSize * 0.8 }}>{top}</div>
+                        <div className={`font-black whitespace-nowrap ${isToday ? 'text-yellow-600 dark:text-yellow-400 animate-pulse' : 'text-gray-700 dark:text-gray-300'}`} style={{ fontSize: fontSize }}>{bottom}</div>
                     </div>
                 );
             })}
@@ -1516,7 +1582,7 @@ const TaskBar: FC<{
                             <div className="absolute top-1/2 -translate-y-1/2 w-full border-t-2 border-dashed pointer-events-none" style={{ borderColor: hex, opacity: 0.55 }} />
                         )}
                         {segments.map((s, i) => (
-                            <div key={i} className="absolute top-0 h-full rounded-xl bg-white dark:bg-gray-800/90 shadow-md dark:shadow-2xl group-hover:ring-2 group-hover:ring-indigo-500/40 dark:group-hover:ring-white/40 transition-all duration-300 flex items-center overflow-hidden border border-gray-200 dark:border-white/5" style={{ left: s.left - left, width: Math.max(dayWidth * 0.5, s.width) }}>
+                            <div key={i} className="absolute top-0 h-full rounded-xl bg-white dark:bg-gray-800/90 shadow-md dark:shadow-2xl group-hover:ring-2 group-hover:ring-indigo-500/40 dark:group-hover:ring-white/40 transition-all duration-300 flex items-center overflow-hidden border border-gray-200 dark:border-white/5" style={{ left: s.left - left, width: Math.max(6, s.width) }}>
                                 <div className={`h-full ${task.color} pointer-events-none transition-all duration-500 opacity-80 dark:opacity-70`} style={{ width: `${segmentFill(s)}%` }}></div>
                                 {/* 첫 구간은 태스크명이 겹치므로 두 번째 구간부터 일정 내용 표시 */}
                                 {i > 0 && s.note && (
@@ -1549,7 +1615,7 @@ const ProjectBar: FC<{ project: Project; viewStartDate: Date; dayWidth: number; 
     const startOffsetDays = getDaysBetween(viewStartDate, projectStartDate) - 1;
     const durationDays = getDaysBetween(projectStartDate, projectEndDate);
     const left = startOffsetDays * dayWidth;
-    const width = durationDays * dayWidth - 4;
+    const width = Math.max(6, durationDays * dayWidth - 4);
     // Removed strict max-width check
     if (left + width < 0) return null;
 
@@ -1595,15 +1661,16 @@ const ProjectBar: FC<{ project: Project; viewStartDate: Date; dayWidth: number; 
     );
 };
 
-const TimelineGridBackground: FC<{ dates: Date[], todayString: string, sidebarWidth: number, dayWidth: number }> = ({ dates, todayString, sidebarWidth, dayWidth }) => (
+const TimelineGridBackground: FC<{ columns: TimelineColumn[]; todayString: string; sidebarWidth: number; pxPerDay: number; viewMode: PlannerViewMode }> = ({ columns, todayString, sidebarWidth, pxPerDay, viewMode }) => (
     <div className="absolute top-0 left-0 h-full w-full flex pointer-events-none" style={{ zIndex: 0 }}>
         <div style={{ width: sidebarWidth, minWidth: sidebarWidth }}></div>
         <div className="flex-grow flex h-full">
-            {dates.map((date, index) => {
-                const isWeekend = date.getDay() === 0 || date.getDay() === 6;
-                const isToday = formatDate(date) === todayString;
+            {columns.map((col, index) => {
+                const dim = viewMode === 'day' ? (col.start.getDay() === 0 || col.start.getDay() === 6) : index % 2 === 1;
+                const isToday = columnHasToday(col, todayString);
+                const w = col.days * pxPerDay;
                 return (
-                    <div key={index} className={`h-full border-r border-gray-200/60 dark:border-gray-800/40 ${isWeekend ? 'bg-gray-50/50 dark:bg-gray-800/10' : ''} ${isToday ? 'bg-yellow-50/50 dark:bg-yellow-400/5' : ''}`} style={{ width: dayWidth, minWidth: dayWidth }} />
+                    <div key={index} className={`h-full border-r border-gray-200/60 dark:border-gray-800/40 ${dim ? 'bg-gray-50/50 dark:bg-gray-800/10' : ''} ${isToday ? 'bg-yellow-50/50 dark:bg-yellow-400/5' : ''}`} style={{ width: w, minWidth: w }} />
                 );
             })}
         </div>
@@ -1613,6 +1680,7 @@ const TimelineGridBackground: FC<{ dates: Date[], todayString: string, sidebarWi
 const GanttView: FC<{
     projects: Project[];
     timelineDates: Date[];
+    viewMode: PlannerViewMode;
     viewStartDate: Date;
     todayString: string;
     employeeMap: Map<string, Employee>;
@@ -1631,7 +1699,7 @@ const GanttView: FC<{
     onReorderProjects: (draggedId: string, targetId: string) => void;
     onReorderTasks: (projectId: string, draggedId: string, targetId: string) => void;
     uiSettings: UISettings;
-}> = ({ projects, timelineDates, viewStartDate, todayString, employeeMap, departmentMap, expandedProjects, toggleProjectExpansion, onAddTaskClick, onAddProjectClick, onTaskProgressChange, onEditProject, onDeleteProject, onEditTask, onDeleteTask, columnWidths, setColumnWidths, onReorderProjects, onReorderTasks, uiSettings }) => {
+}> = ({ projects, timelineDates, viewMode, viewStartDate, todayString, employeeMap, departmentMap, expandedProjects, toggleProjectExpansion, onAddTaskClick, onAddProjectClick, onTaskProgressChange, onEditProject, onDeleteProject, onEditTask, onDeleteTask, columnWidths, setColumnWidths, onReorderProjects, onReorderTasks, uiSettings }) => {
     
     const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
     const [draggedTaskId, setDraggedTaskId] = useState<{pid: string, tid: string} | null>(null);
@@ -1641,7 +1709,9 @@ const GanttView: FC<{
     useEffect(() => { const checkMobile = () => setIsMobile(window.innerWidth < 768); checkMobile(); window.addEventListener('resize', checkMobile); return () => window.removeEventListener('resize', checkMobile); }, []);
     const visibleColumnWidths = useMemo<typeof DEFAULT_COLUMN_WIDTHS>(() => isMobile ? { project: Math.max(140, columnWidths.project * 0.7), department: 0, author: 0, progress: 0 } : columnWidths, [isMobile, columnWidths]);
     const sidebarWidth = (Object.values(visibleColumnWidths) as number[]).reduce((sum, width) => sum + width, 0);
-    const timelineWidth: number = timelineDates.length * uiSettings.dayWidth;
+    const pxPerDay = pxPerDayFor(viewMode, uiSettings.dayWidth);
+    const timelineColumns = useMemo(() => buildTimelineColumns(timelineDates, viewMode), [timelineDates, viewMode]);
+    const timelineWidth: number = timelineDates.length * pxPerDay;
 
     const handleResizeMouseDown = (e: React.MouseEvent, columnKey: keyof typeof columnWidths) => {
         if (isMobile) return; e.preventDefault(); e.stopPropagation();
@@ -1669,11 +1739,11 @@ const GanttView: FC<{
                         {visibleColumnWidths.author > 0 && <div style={{ width: visibleColumnWidths.author }} className="px-5 border-l border-gray-200 dark:border-gray-800 h-full flex items-center relative truncate"><span>OWNER</span><Resizer onMouseDown={e => handleResizeMouseDown(e, 'author')} /></div>}
                         {visibleColumnWidths.progress > 0 && <div style={{ width: visibleColumnWidths.progress }} className="px-5 border-l border-gray-200 dark:border-gray-800 h-full flex items-center relative truncate"><span>PROG</span><Resizer onMouseDown={e => handleResizeMouseDown(e, 'progress')} /></div>}
                     </div>
-                    <div className="border-b border-gray-200 dark:border-gray-800 flex-grow"><TimelineHeader dates={timelineDates} todayString={todayString} dayWidth={uiSettings.dayWidth} fontSize={uiSettings.headerFontSize} /></div>
+                    <div className="border-b border-gray-200 dark:border-gray-800 flex-grow"><TimelineHeader columns={timelineColumns} todayString={todayString} pxPerDay={pxPerDay} viewMode={viewMode} fontSize={uiSettings.headerFontSize} /></div>
                 </div>
 
                 <div className="relative">
-                     <TimelineGridBackground dates={timelineDates} todayString={todayString} sidebarWidth={sidebarWidth} dayWidth={uiSettings.dayWidth} />
+                     <TimelineGridBackground columns={timelineColumns} todayString={todayString} sidebarWidth={sidebarWidth} pxPerDay={pxPerDay} viewMode={viewMode} />
                     {projects.map(project => {
                         const isExpanded = expandedProjects[project.id] ?? true;
                         const totalProgress = project.tasks.reduce((sum, task) => sum + (task.progress || 0), 0);
@@ -1699,7 +1769,7 @@ const GanttView: FC<{
                                     {visibleColumnWidths.progress > 0 && <div style={{ width: visibleColumnWidths.progress }} className="relative border-l border-gray-200 dark:border-gray-800/60 flex items-center justify-center gap-3"><span className="text-[11px] font-black text-indigo-600/70 dark:text-indigo-400/70 group-hover:opacity-0 transition-opacity tracking-widest">{averageProgress}%</span><div className="absolute inset-0 flex items-center justify-center gap-2.5 opacity-0 group-hover:opacity-100 transition-opacity"><button onClick={(e) => { e.stopPropagation(); onEditProject(project); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition-all"><PencilIcon className="h-4 w-4" /></button><button onClick={(e) => { e.stopPropagation(); onDeleteProject(project); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-red-500 dark:hover:text-red-400 transition-all"><TrashIcon className="h-4 w-4" /></button></div></div>}
                                 </div>
                                 <div className="relative flex-grow h-full bg-indigo-500/[0.01]">
-                                    <ProjectBar project={project} viewStartDate={viewStartDate} dayWidth={uiSettings.dayWidth} barHeight={uiSettings.projectBarHeight} fontSize={uiSettings.fontSize} />
+                                    <ProjectBar project={project} viewStartDate={viewStartDate} dayWidth={pxPerDay} barHeight={uiSettings.projectBarHeight} fontSize={uiSettings.fontSize} />
                                 </div>
                             </div>
                             {isExpanded && project.tasks.map(task => {
@@ -1708,8 +1778,8 @@ const GanttView: FC<{
                                 const startDate = new Date(task.startDate); const endDate = new Date(task.endDate);
                                 const startOffsetDays = getDaysBetween(viewStartDate, startDate) - 1;
                                 const durationDays = getDaysBetween(startDate, endDate);
-                                const left: number = startOffsetDays * uiSettings.dayWidth;
-                                const width: number = durationDays * uiSettings.dayWidth - 4;
+                                const left: number = startOffsetDays * pxPerDay;
+                                const width: number = durationDays * pxPerDay - 4;
                                 const rightEdgePosition: number = left + width;
                                 if (task.progress === 100 && rightEdgePosition < scrollLeft) return null;
                                 return (
@@ -1748,7 +1818,7 @@ const GanttView: FC<{
                                             {visibleColumnWidths.progress > 0 && <div style={{ width: visibleColumnWidths.progress }} className="flex items-center justify-center px-5 border-l border-gray-200 dark:border-gray-800/30"><div className="flex items-center group-hover:hidden"><span className="text-[10px] font-black text-gray-500 dark:text-gray-600 tracking-tighter">{task.progress}%</span></div><div className="hidden items-center gap-2 group-hover:flex"><button onClick={(e) => { e.stopPropagation(); onEditTask(task, project.id); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition-all"><PencilIcon className="h-4 w-4" /></button><button onClick={(e) => { e.stopPropagation(); onDeleteTask(task, project.id); }} className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-red-500 dark:hover:text-red-400 transition-all"><TrashIcon className="h-4 w-4" /></button></div></div>}
                                         </div>
                                         <div className="relative flex-grow h-full">
-                                            <TaskBar task={task} viewStartDate={viewStartDate} onProgressChange={(np) => onTaskProgressChange(project.id, task.id, np)} employeeMap={employeeMap} departmentMap={departmentMap} dayWidth={uiSettings.dayWidth} barHeight={uiSettings.taskBarHeight} fontSize={uiSettings.fontSize} />
+                                            <TaskBar task={task} viewStartDate={viewStartDate} onProgressChange={(np) => onTaskProgressChange(project.id, task.id, np)} employeeMap={employeeMap} departmentMap={departmentMap} dayWidth={pxPerDay} barHeight={uiSettings.taskBarHeight} fontSize={uiSettings.fontSize} />
                                         </div>
                                     </div>
                                 );
@@ -1795,11 +1865,28 @@ const App: FC = () => {
 
     // Optimized: Initialize viewStartDate with function to avoid computation on every render, defaulting to 2 days ago
     const [viewStartDate, setViewStartDate] = useState<Date>(() => {
+        let saved: string | null = null;
+        try { saved = localStorage.getItem(VIEW_MODE_KEY); } catch {}
         const d = new Date();
-        d.setDate(d.getDate() - 2);
         d.setHours(0,0,0,0);
+        // 주간·월간으로 저장돼 있으면 해당 경계에서 시작
+        if (saved === 'week' || saved === 'month') return snapToViewMode(d, saved);
+        d.setDate(d.getDate() - 2);
         return d;
     });
+
+    // 플래너 보기 모드 (일간/주간/월간) — 새로고침해도 유지
+    const [viewMode, setViewMode] = useState<PlannerViewMode>(() => {
+        try {
+            const saved = localStorage.getItem(VIEW_MODE_KEY);
+            return saved === 'week' || saved === 'month' ? saved : 'day';
+        } catch { return 'day'; }
+    });
+    useEffect(() => { try { localStorage.setItem(VIEW_MODE_KEY, viewMode); } catch {} }, [viewMode]);
+    const handleViewModeChange = (mode: PlannerViewMode) => {
+        setViewMode(mode);
+        setViewStartDate(cur => mode === 'day' ? cur : snapToViewMode(cur, mode));
+    };
 
     const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(() => {
         // 접기/펼치기 상태 복원 (새로고침해도 유지)
@@ -1842,9 +1929,11 @@ const App: FC = () => {
             const availableWidth = window.innerWidth - sidebarWidth - 40; // 40px buffer for padding/margins
             
             // Calculate how many days fit
-            const calculatedDays = Math.ceil(availableWidth / uiSettings.dayWidth) + 5; // Add extra buffer columns
+            const ppd = pxPerDayFor(viewMode, uiSettings.dayWidth);
+            const calculatedDays = Math.ceil(availableWidth / ppd) + (viewMode === 'day' ? 5 : viewMode === 'week' ? 14 : 62);
             
-            setDaysInView(Math.max(MIN_DAYS_IN_VIEW, calculatedDays));
+            const minDays = viewMode === 'day' ? MIN_DAYS_IN_VIEW : viewMode === 'week' ? 70 : 365;
+            setDaysInView(Math.max(minDays, calculatedDays));
         };
 
         // Initial calculation
@@ -1852,18 +1941,24 @@ const App: FC = () => {
 
         window.addEventListener('resize', handleResize);
         return () => window.removeEventListener('resize', handleResize);
-    }, [columnWidths, uiSettings.dayWidth]);
+    }, [columnWidths, uiSettings.dayWidth, viewMode]);
 
     // Computed
     const todayString = formatDate(new Date());
     
     const timelineDates = useMemo(() => {
+        let count = daysInView;
+        if (viewMode === 'week') count = Math.ceil(count / 7) * 7;
+        else if (viewMode === 'month') {
+            const last = addDays(viewStartDate, count - 1);
+            count = getDaysBetween(viewStartDate, new Date(last.getFullYear(), last.getMonth() + 1, 0));
+        }
         const dates = [];
-        for (let i = 0; i < daysInView; i++) {
+        for (let i = 0; i < count; i++) {
             dates.push(addDays(viewStartDate, i));
         }
         return dates;
-    }, [viewStartDate, daysInView]);
+    }, [viewStartDate, daysInView, viewMode]);
 
     // Initial Data Load
    const loadData = useCallback(async () => {
@@ -2144,6 +2239,8 @@ const handleTaskSubmit = async (data: { name: string; employeeId: string; segmen
                 setFilter={setFilter}
                 viewStartDate={viewStartDate}
                 setViewStartDate={setViewStartDate}
+                viewMode={viewMode}
+                setViewMode={handleViewModeChange}
                 onOpenSettings={handleOpenSettings}
                 activeView={activeView}
                 setActiveView={setActiveView}
@@ -2156,6 +2253,7 @@ const handleTaskSubmit = async (data: { name: string; employeeId: string; segmen
                 <GanttView
                     projects={filteredProjects}
                     timelineDates={timelineDates}
+                    viewMode={viewMode}
                     viewStartDate={viewStartDate}
                     todayString={todayString}
                     employeeMap={employeeMap}
