@@ -958,14 +958,23 @@ const ConfirmationModal: FC<{
 const PRINT_CSS = `
 #print-sheet { width: 297mm; padding: 8mm; background:#fff; color:#111827; box-sizing:border-box;
     font-family:'Pretendard', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-#print-sheet .ps-head { display:flex; align-items:flex-end; justify-content:space-between; gap:8mm; margin-bottom:3mm;
-    border-bottom:1pt solid #1e293b; padding-bottom:2.5mm; }
-#print-sheet .ps-title { font-size:16pt; font-weight:800; letter-spacing:-0.3pt; line-height:1.2; margin:0; }
-#print-sheet .ps-sub { font-size:8pt; color:#64748b; font-weight:700; letter-spacing:1pt; margin:0 0 1mm 0; }
-#print-sheet .ps-meta { border-collapse:collapse; font-size:8pt; }
-#print-sheet .ps-meta th { background:#f1f5f9; font-weight:700; color:#475569; text-align:center;
-    border:0.4pt solid #cbd5e1; padding:0.8mm 2mm; white-space:nowrap; }
-#print-sheet .ps-meta td { border:0.4pt solid #cbd5e1; padding:0.8mm 2.5mm; font-weight:700; white-space:nowrap; }
+#print-sheet table.ps-form { width:100%; border-collapse:collapse; table-layout:fixed; margin-bottom:3mm; }
+#print-sheet table.ps-form td, #print-sheet table.ps-form th { border:0.5pt solid #334155; padding:1mm;
+    font-size:8pt; text-align:center; vertical-align:middle; word-break:keep-all; }
+#print-sheet .pf-logo { padding:1.5mm 1mm !important; }
+#print-sheet .pf-logo-img { height:11mm; max-width:28mm; object-fit:contain; display:block; margin:0 auto 1mm auto; }
+#print-sheet .pf-corp-kr { font-size:11pt; font-weight:800; letter-spacing:-0.2pt; color:#1e3a8a; line-height:1.2; }
+#print-sheet .pf-corp-en { font-size:5.5pt; font-weight:800; letter-spacing:0; color:#334155; margin-top:0.5mm; white-space:nowrap; }
+#print-sheet .pf-title { font-size:20pt; font-weight:800; letter-spacing:0.35em; text-indent:0.35em; }
+#print-sheet .pf-h { background:#eef2f7; font-weight:800; color:#1e293b; }
+#print-sheet .pf-appr { background:#eef2f7; font-weight:800; line-height:1.15; padding:1mm 0 !important; }
+#print-sheet .pf-grade { font-size:14pt; font-weight:800; }
+#print-sheet .pf-sign { height:13mm; vertical-align:bottom !important; padding:0 1.5mm 1mm 1.5mm !important; }
+#print-sheet .pf-slash { display:block; border-top:0.3pt dotted #94a3b8; padding-top:0.6mm; font-size:7pt; color:#94a3b8; }
+#print-sheet .pf-item { background:#eef2f7; font-weight:800; font-size:11pt; }
+#print-sheet .pf-pname { font-size:12pt; font-weight:800; letter-spacing:-0.2pt; line-height:1.25; }
+#print-sheet .pf-pdesc { font-size:7pt; color:#475569; font-weight:700; margin-top:0.8mm; }
+#print-sheet .pf-v { font-weight:700; }
 #print-sheet table.ps-table { width:100%; border-collapse:collapse; table-layout:fixed; }
 #print-sheet table.ps-table th, #print-sheet table.ps-table td { border:0.4pt solid #94a3b8; padding:1mm 1.2mm;
     font-size:7.5pt; line-height:1.35; vertical-align:middle; word-break:break-word; }
@@ -1056,6 +1065,25 @@ const PrintPreviewModal: FC<{
     });
     const colLabel = (c: { start: Date }) => unit === 'month' ? `${c.start.getMonth() + 1}월` : String(c.start.getDate());
 
+    // 설정에서 등록한 파비콘을 로고로 사용 (없으면 회사명만 표기)
+    const logoEl = document.getElementById('app-favicon') as HTMLLinkElement | null;
+    const logoSrc = logoEl && logoEl.href.startsWith('data:image/') ? logoEl.href : null;
+
+    // 담당 태스크가 많은 순으로 책임자·담당자, 참여 부서 집계
+    const ownerCount = new Map<string, number>();
+    const deptSet: string[] = [];
+    tasks.forEach(t => {
+        const e = employeeMap.get(t.employeeId);
+        if (!e) return;
+        ownerCount.set(e.name, (ownerCount.get(e.name) || 0) + 1);
+        const dn = departmentMap.get(e.departmentId)?.name;
+        if (dn && !deptSet.includes(dn)) deptSet.push(dn);
+    });
+    const owners = [...ownerCount.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    const topOwner = owners[0] || '-';
+    const ownerText = owners.length === 0 ? '-' : owners.length === 1 ? owners[0] : `${owners[0]} 외 ${owners.length - 1}명`;
+    const deptText = deptSet.join(', ') || '-';
+
     const doneCount = tasks.filter(t => t.progress === 100).length;
     const avgProgress = tasks.length ? Math.round(tasks.reduce((s, t) => s + (t.progress || 0), 0) / tasks.length) : 0;
     const ganttW = 83, descW = 65;
@@ -1076,24 +1104,54 @@ const PrintPreviewModal: FC<{
                 </div>
                 <div className="print-body p-4 overflow-auto" style={{ maxHeight: '78vh' }}>
                     <div id="print-sheet" className="shadow-lg">
-                        <div className="ps-head">
-                            <div>
-                                <p className="ps-sub">PROJECT SCHEDULE</p>
-                                <h1 className="ps-title">{project.name}</h1>
-                            </div>
-                            <table className="ps-meta">
-                                <tbody>
-                                    <tr>
-                                        <th>기간</th><td>{tasks.length ? `${formatDate(pStart)} ~ ${formatDate(pEnd)} (${spanDays}일)` : '-'}</td>
-                                        <th>태스크</th><td>{tasks.length}건 (완료 {doneCount}건)</td>
-                                    </tr>
-                                    <tr>
-                                        <th>진행률</th><td>{avgProgress}%</td>
-                                        <th>출력일</th><td>{today}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
+                        <table className="ps-form">
+                            <colgroup>
+                                <col style={{ width: '34mm' }} /><col style={{ width: '14mm' }} /><col style={{ width: '99mm' }} />
+                                <col style={{ width: '16mm' }} /><col style={{ width: '26mm' }} /><col style={{ width: '8mm' }} />
+                                <col style={{ width: '28mm' }} /><col style={{ width: '28mm' }} /><col style={{ width: '28mm' }} />
+                            </colgroup>
+                            <tbody>
+                                <tr>
+                                    <td className="pf-logo" rowSpan={4}>
+                                        {logoSrc
+                                            ? <img className="pf-logo-img" src={logoSrc} alt="" />
+                                            : <div className="pf-corp-kr">다현산업</div>}
+                                        <div className="pf-corp-en">DAHYEON INDUSTRY CO.,LTD.</div>
+                                    </td>
+                                    <td className="pf-title" colSpan={2} rowSpan={2}>일 정 표</td>
+                                    <th className="pf-h" colSpan={2}>진행률</th>
+                                    <th className="pf-appr" rowSpan={2}>결<br />재</th>
+                                    <th className="pf-h">작 성</th>
+                                    <th className="pf-h">검 토</th>
+                                    <th className="pf-h">승 인</th>
+                                </tr>
+                                <tr>
+                                    <td className="pf-grade" colSpan={2}>{avgProgress}%</td>
+                                    <td className="pf-sign"><span className="pf-slash">/</span></td>
+                                    <td className="pf-sign"><span className="pf-slash">/</span></td>
+                                    <td className="pf-sign"><span className="pf-slash">/</span></td>
+                                </tr>
+                                <tr>
+                                    <td className="pf-item" rowSpan={2}>Item</td>
+                                    <td rowSpan={2}>
+                                        <div className="pf-pname">{project.name}</div>
+                                        <div className="pf-pdesc">
+                                            {tasks.length ? `${formatDate(pStart)} ~ ${formatDate(pEnd)} (${spanDays}일)  ·  태스크 ${tasks.length}건  ·  완료 ${doneCount}건` : '등록된 태스크 없음'}
+                                        </div>
+                                    </td>
+                                    <th className="pf-h">책임자</th>
+                                    <td className="pf-v">{topOwner}</td>
+                                    <th className="pf-h" colSpan={2}>작성일자</th>
+                                    <td className="pf-v" colSpan={2}>{today}</td>
+                                </tr>
+                                <tr>
+                                    <th className="pf-h">담당자</th>
+                                    <td className="pf-v">{ownerText}</td>
+                                    <th className="pf-h" colSpan={2}>참여 부서</th>
+                                    <td className="pf-v" colSpan={2}>{deptText}</td>
+                                </tr>
+                            </tbody>
+                        </table>
 
                         {tasks.length === 0 ? (
                             <div className="ps-empty">등록된 태스크가 없습니다.</div>
