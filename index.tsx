@@ -1010,7 +1010,7 @@ const ConfirmationModal: FC<{
 // --- 프로젝트 일정표 인쇄 (A4 가로) ---
 
 const PRINT_CSS = `
-#print-sheet { --pad-t:8mm; --pad-r:8mm; --pad-b:16mm; --pad-l:20mm;   /* 왼쪽=바인딩 여백, 아래=하단 글자 자리 */
+#print-sheet { --pad-t:8mm; --pad-r:8mm; --pad-b:8mm; --pad-l:20mm;   /* 왼쪽은 바인딩(구멍 뚫는) 여백 */
     width: 297mm; min-height: 210mm; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l);
     position: relative; background:#fff; color:#111827; box-sizing:border-box;
     font-family:'Pretendard', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact;
@@ -1054,12 +1054,15 @@ const PRINT_CSS = `
 #print-sheet .ps-desc { font-size:7pt; color:#334155; }
 #print-sheet .ps-note { color:#475569; }
 #print-sheet .ps-empty { padding:10mm; text-align:center; color:#64748b; font-weight:700; }
-#print-sheet .ps-foot { position:absolute; left:var(--pad-l); right:var(--pad-r); bottom:5mm; margin:0;
-    display:flex; justify-content:space-between; font-size:7pt; color:#64748b; font-weight:700;
+#print-sheet .ps-foot { display:flex; justify-content:space-between; font-size:7pt; color:#64748b; font-weight:700; }
+#print-sheet tfoot { display:table-footer-group; }   /* 여러 장이면 쪽마다 아래에 반복된다 */
+#print-sheet td.ps-foot-cell { border:0 !important; border-top:0.4pt solid #94a3b8 !important;
+    padding:1.2mm 0.5mm 0 0.5mm !important; }
+#print-sheet .ps-foot-standalone { position:absolute; left:var(--pad-l); right:var(--pad-r); bottom:8mm;
     border-top:0.3pt solid #cbd5e1; padding-top:1.5mm; }
 
 @media print {
-    @page { size: A4 landscape; margin: 8mm 8mm 16mm 20mm; }   /* 왼쪽=바인딩, 아래=하단 글자 자리 */
+    @page { size: A4 landscape; margin: 8mm 8mm 8mm 20mm; }   /* 왼쪽 = 바인딩 여백 */
     html, body { position:static !important; overflow:visible !important; height:auto !important;
         width:auto !important; background:#fff !important; }
     #root { display:none !important; }
@@ -1069,11 +1072,8 @@ const PRINT_CSS = `
         box-shadow:none !important; border:0 !important; border-radius:0 !important; background:#fff !important; }
     .print-body { max-height:none !important; overflow:visible !important; padding:0 !important; background:#fff !important; }
     #print-sheet { --pad-t:0mm; --pad-r:0mm; --pad-b:0mm; --pad-l:0mm;
-        width:100% !important; min-height:185mm !important; padding:0 !important;
+        width:100% !important; min-height:193mm !important; padding:0 !important;
         box-shadow:none !important; background-image:none !important; }
-    /* 종이마다 반복되는 하단 글자 (paged media 에서 fixed 는 매 쪽에 그려진다) */
-    #print-sheet .ps-foot { position:fixed !important; left:0 !important; right:0 !important;
-        bottom:-11mm !important; }
     .no-print { display:none !important; }
 }`;
 
@@ -1090,22 +1090,26 @@ const PrintPreviewModal: FC<{
         getPrintLogo().then(r => setLogo(r.dataUrl)).catch(e => console.error('로고 로드 실패', e));
     }, [project]);
 
-    // 표가 한 쪽에 들어가면 지면 높이만큼 세로로 늘려 빈 공간을 없앤다
+    // 표가 한 쪽에 들어가면 본문 행 높이를 늘려 지면을 채운다 (하단 글자 줄은 그대로 둔다)
     const sheetRef = useRef<HTMLDivElement>(null);
-    const [tableH, setTableH] = useState<number | null>(null);
+    const [rowH, setRowH] = useState<number | null>(null);
     useEffect(() => {
         const sheet = sheetRef.current;
-        if (!project || !sheet) { setTableH(null); return; }
+        if (!project || !sheet) { setRowH(null); return; }
         const form = sheet.querySelector('table.ps-form') as HTMLElement | null;
         const table = sheet.querySelector('table.ps-table') as HTMLElement | null;
-        if (!form || !table) { setTableH(null); return; }
-        const prev = table.style.height;
-        table.style.height = 'auto';            // 원래 높이를 잰다
-        const natural = table.offsetHeight;
-        table.style.height = prev;
+        const rows = table ? Array.from(table.querySelectorAll('tbody tr')) as HTMLElement[] : [];
+        if (!form || !table || rows.length === 0) { setRowH(null); return; }
+        const prev = rows.map(r => r.style.height);
+        rows.forEach(r => { r.style.height = 'auto'; });        // 원래 높이를 잰다
+        const headH = (table.querySelector('thead') as HTMLElement | null)?.offsetHeight || 0;
+        const footH = (table.querySelector('tfoot') as HTMLElement | null)?.offsetHeight || 0;
+        const tallest = Math.max(...rows.map(r => r.offsetHeight));   // 설명이 길어 2줄인 행 기준
+        rows.forEach((r, i) => { r.style.height = prev[i]; });
         const mm = 96 / 25.4;
-        const target = 185 * mm - form.offsetHeight - 3 * mm;   // 한 쪽 높이 - 머리글 - 머리글 아래 여백
-        setTableH(natural < target - 2 ? Math.round(target) : null);
+        const avail = 193 * mm - form.offsetHeight - 3 * mm;    // 한 쪽 높이 - 머리글 - 머리글 아래 여백
+        const perRow = (avail - headH - footH) / rows.length;   // 본문 행에 균등 분배
+        setRowH(perRow > tallest + 1 ? Math.floor(perRow) : null);
     }, [project, logo, project?.tasks?.length]);
 
     if (!project) return null;
@@ -1248,7 +1252,7 @@ const PrintPreviewModal: FC<{
                         {tasks.length === 0 ? (
                             <div className="ps-empty">등록된 태스크가 없습니다.</div>
                         ) : (
-                        <table className="ps-table" style={tableH ? { height: tableH } : undefined}>
+                        <table className="ps-table">
                             <colgroup>
                                 <col style={{ width: '2.491%' }} /><col style={{ width: '15.658%' }} />
                                 <col style={{ width: '5.338%' }} /><col style={{ width: '5.338%' }} />
@@ -1275,6 +1279,16 @@ const PrintPreviewModal: FC<{
                                     {cols.map((c, i) => <th key={i} className="ps-colh" style={{ fontSize: colFont }}>{colLabel(c)}</th>)}
                                 </tr>
                             </thead>
+                            <tfoot>
+                                <tr>
+                                    <td className="ps-foot-cell" colSpan={9 + cols.length}>
+                                        <div className="ps-foot">
+                                            <span>다현산업 일정 플래너</span>
+                                            <span>출력일 {today}</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tfoot>
                             <tbody>
                                 {tasks.map((t, idx) => {
                                     const emp = employeeMap.get(t.employeeId);
@@ -1294,7 +1308,7 @@ const PrintPreviewModal: FC<{
                                     const linkL = pctAt(new Date(first.start));
                                     const linkR = pctAt(addDays(new Date(last.end), 1));
                                     return (
-                                        <tr key={t.id}>
+                                        <tr key={t.id} style={rowH ? { height: rowH } : undefined}>
                                             <td className="ps-c">{idx + 1}</td>
                                             <td className="ps-name">{t.name}</td>
                                             <td className="ps-c">{dept?.name || '-'}</td>
@@ -1336,10 +1350,12 @@ const PrintPreviewModal: FC<{
                         </table>
                         )}
 
-                        <div className="ps-foot">
-                            <span>다현산업 일정 플래너</span>
-                            <span>출력일 {today}</span>
-                        </div>
+                        {tasks.length === 0 && (
+                            <div className="ps-foot ps-foot-standalone">
+                                <span>다현산업 일정 플래너</span>
+                                <span>출력일 {today}</span>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>
