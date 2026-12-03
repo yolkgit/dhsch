@@ -3,7 +3,7 @@ import React, { useState, useMemo, useEffect, FC, useRef, useCallback } from 're
 import { createPortal } from 'react-dom';
 import ReactDOM from 'react-dom/client';
 import { Department, Employee, Task, Project, Goal, Evaluation } from './types';
-import { getProjects, getDepartments, getEmployees, addProject, updateProject, deleteProject, addTask, updateTask, deleteTask, updateProjects, updateTaskPositions, hasAdminPassword, verifyAdminPassword, addDepartment, deleteDepartment, addEmployee, deleteEmployee, getGoals, addGoal, updateGoal, deleteGoal, getEvaluations, saveEvaluation, getFavicon, saveFavicon } from './services/apiService';
+import { getProjects, getDepartments, getEmployees, addProject, updateProject, deleteProject, addTask, updateTask, deleteTask, updateProjects, updateTaskPositions, hasAdminPassword, verifyAdminPassword, addDepartment, deleteDepartment, addEmployee, deleteEmployee, getGoals, addGoal, updateGoal, deleteGoal, getEvaluations, saveEvaluation, getFavicon, saveFavicon, getPrintLogo, savePrintLogo } from './services/apiService';
 import { addDays, getDaysBetween, formatDate } from './utils/dateUtils';
 import { ChevronLeftIcon, ChevronRightIcon, CalendarIcon, FilterIcon, PlusIcon, FolderIcon, ChevronDownIcon, XMarkIcon, PencilIcon, TrashIcon, GripVerticalIcon, SunIcon, MoonIcon } from './components/icons';
 
@@ -64,6 +64,34 @@ const columnLabels = (col: TimelineColumn, mode: PlannerViewMode) => {
 
 const columnHasToday = (col: TimelineColumn, todayString: string) =>
     todayString >= formatDate(col.start) && todayString <= formatDate(addDays(col.start, col.days - 1));
+
+// 업로드한 이미지를 캔버스로 축소해 data URL 로 변환
+// square=true 면 정사각 캔버스 중앙 배치(파비콘), false 면 비율 그대로 축소(인쇄 로고)
+const fileToResizedDataUrl = (file: File, maxW: number, maxH: number, square: boolean) => new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
+    reader.onload = () => {
+        const raw = reader.result as string;
+        if (file.type === 'image/svg+xml') { resolve(raw); return; }   // SVG는 벡터라 원본 유지
+        const img = new Image();
+        img.onerror = () => reject(new Error('이미지를 해석할 수 없습니다.'));
+        img.onload = () => {
+            const scale = Math.min(maxW / img.width, maxH / img.height, square ? Infinity : 1);
+            const w = Math.max(1, Math.round(img.width * scale));
+            const h = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = square ? maxW : w;
+            canvas.height = square ? maxH : h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { resolve(raw); return; }
+            if (square) ctx.drawImage(img, (maxW - w) / 2, (maxH - h) / 2, w, h);
+            else ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/png'));
+        };
+        img.src = raw;
+    };
+    reader.readAsDataURL(file);
+});
 
 // 서버에 저장된 파비콘을 <head>의 링크에 반영 (null이면 기본 아이콘)
 const applyFavicon = (dataUrl: string | null) => {
@@ -223,12 +251,20 @@ const SettingsModal: FC<SettingsModalProps> = ({ isOpen, onClose, settings, setS
     const [faviconBusy, setFaviconBusy] = useState(false);
     const faviconInputRef = useRef<HTMLInputElement>(null);
 
+    // 인쇄용 로고 (일정표 머리글)
+    const [printLogo, setPrintLogo] = useState<string | null>(null);
+    const [logoBusy, setLogoBusy] = useState(false);
+    const logoInputRef = useRef<HTMLInputElement>(null);
+
     useEffect(() => {
         if (departments.length > 0) setNewEmpDeptId(departments[0].id);
     }, [isOpen, departments]);
 
     useEffect(() => {
-        if (isOpen) getFavicon().then(r => setFavicon(r.dataUrl)).catch(e => console.error('파비콘 로드 실패', e));
+        if (isOpen) {
+            getFavicon().then(r => setFavicon(r.dataUrl)).catch(e => console.error('파비콘 로드 실패', e));
+            getPrintLogo().then(r => setPrintLogo(r.dataUrl)).catch(e => console.error('로고 로드 실패', e));
+        }
     }, [isOpen]);
 
     const handleFaviconFile = async (file: File) => {
@@ -236,30 +272,7 @@ const SettingsModal: FC<SettingsModalProps> = ({ isOpen, onClose, settings, setS
         if (file.size > 2 * 1024 * 1024) { alert('2MB 이하의 이미지를 사용해주세요.'); return; }
         setFaviconBusy(true);
         try {
-            // 정사각 64px PNG로 리사이즈해서 저장 (SVG는 원본 그대로)
-            const dataUrl = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
-                reader.onload = () => {
-                    const raw = reader.result as string;
-                    if (file.type === 'image/svg+xml') { resolve(raw); return; }
-                    const img = new Image();
-                    img.onerror = () => reject(new Error('이미지를 해석할 수 없습니다.'));
-                    img.onload = () => {
-                        const canvas = document.createElement('canvas');
-                        canvas.width = 64; canvas.height = 64;
-                        const ctx = canvas.getContext('2d');
-                        if (!ctx) { resolve(raw); return; }
-                        // 비율 유지하며 중앙 맞춤
-                        const scale = Math.min(64 / img.width, 64 / img.height);
-                        const w = img.width * scale, h = img.height * scale;
-                        ctx.drawImage(img, (64 - w) / 2, (64 - h) / 2, w, h);
-                        resolve(canvas.toDataURL('image/png'));
-                    };
-                    img.src = raw;
-                };
-                reader.readAsDataURL(file);
-            });
+            const dataUrl = await fileToResizedDataUrl(file, 64, 64, true);   // 정사각 64px
             await saveFavicon(dataUrl);
             setFavicon(dataUrl);
             applyFavicon(dataUrl);
@@ -277,6 +290,30 @@ const SettingsModal: FC<SettingsModalProps> = ({ isOpen, onClose, settings, setS
             applyFavicon(null);
         } catch (e: any) { console.error(e); alert('초기화 실패: ' + (e?.message || e)); }
         finally { setFaviconBusy(false); }
+    };
+
+    const handleLogoFile = async (file: File) => {
+        if (!file.type.startsWith('image/')) { alert('이미지 파일만 업로드할 수 있습니다.'); return; }
+        if (file.size > 4 * 1024 * 1024) { alert('4MB 이하의 이미지를 사용해주세요.'); return; }
+        setLogoBusy(true);
+        try {
+            // 인쇄 품질을 위해 비율 그대로 최대 900x360px 로 저장
+            const dataUrl = await fileToResizedDataUrl(file, 900, 360, false);
+            await savePrintLogo(dataUrl);
+            setPrintLogo(dataUrl);
+        } catch (e: any) {
+            console.error(e);
+            alert('로고 설정 실패: ' + (e?.message || e));
+        } finally { setLogoBusy(false); }
+    };
+
+    const handleLogoReset = async () => {
+        setLogoBusy(true);
+        try {
+            await savePrintLogo(null);
+            setPrintLogo(null);
+        } catch (e: any) { console.error(e); alert('초기화 실패: ' + (e?.message || e)); }
+        finally { setLogoBusy(false); }
     };
 
     const copySql = () => {
@@ -378,6 +415,23 @@ CREATE TABLE IF NOT EXISTS system_settings (
                                 <p className="text-[11px] text-gray-500 leading-relaxed">PNG·JPG·SVG 지원 (2MB 이하). 정사각형 이미지를 권장하며, 64×64로 자동 변환되어 모든 사용자에게 적용됩니다.</p>
                             </div>
                             <input ref={faviconInputRef} type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFaviconFile(f); e.target.value = ''; }} />
+                        </div>
+
+                        <div className="flex items-center gap-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                            <div className="w-24 h-16 shrink-0 rounded-xl bg-white dark:bg-gray-700/50 border border-gray-300 dark:border-gray-600 flex items-center justify-center overflow-hidden p-1.5">
+                                {printLogo
+                                    ? <img src={printLogo} alt="인쇄 로고 미리보기" className="max-w-full max-h-full object-contain" />
+                                    : <span className="text-[10px] font-bold text-gray-400 text-center leading-tight">인쇄 로고<br />없음</span>}
+                            </div>
+                            <div className="flex-grow space-y-2">
+                                <p className="text-xs font-bold text-gray-700 dark:text-gray-200">인쇄용 로고 <span className="font-medium text-gray-400">(일정표 머리글)</span></p>
+                                <div className="flex gap-2">
+                                    <button type="button" onClick={() => logoInputRef.current?.click()} disabled={logoBusy} className="px-4 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-all">{logoBusy ? '처리 중...' : '로고 올리기'}</button>
+                                    {printLogo && <button type="button" onClick={handleLogoReset} disabled={logoBusy} className="px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 text-gray-600 dark:text-gray-300 text-xs font-bold rounded-lg transition-all">삭제</button>}
+                                </div>
+                                <p className="text-[11px] text-gray-500 leading-relaxed">인쇄 시 선명하도록 가로로 긴 원본(권장 600px 이상)을 올리세요. 비율 그대로 최대 900×360으로 저장되며, 없으면 파비콘을 대신 사용합니다.</p>
+                            </div>
+                            <input ref={logoInputRef} type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleLogoFile(f); e.target.value = ''; }} />
                         </div>
                     </section>
 
@@ -983,6 +1037,7 @@ const PRINT_CSS = `
 #print-sheet table.ps-table tbody tr { break-inside:avoid; page-break-inside:avoid; }
 #print-sheet table.ps-table tbody tr:nth-child(even) td { background:#fafbfd; }
 #print-sheet .ps-c { text-align:center; }
+#print-sheet table.ps-table thead th.ps-colh { padding:0.6mm 0; white-space:nowrap; overflow:hidden; }
 #print-sheet .ps-date { text-align:center; white-space:nowrap; font-variant-numeric:tabular-nums; }
 #print-sheet .ps-name { font-weight:700; }
 #print-sheet .ps-gantt { padding:0 !important; }
@@ -1017,6 +1072,13 @@ const PrintPreviewModal: FC<{
     employeeMap: Map<string, Employee>;
     departmentMap: Map<string, Department>;
 }> = ({ project, onClose, employeeMap, departmentMap }) => {
+    // 인쇄용 로고를 우선 사용하고, 없으면 파비콘으로 대체
+    const [logo, setLogo] = useState<string | null>(null);
+    useEffect(() => {
+        if (!project) return;
+        getPrintLogo().then(r => setLogo(r.dataUrl)).catch(e => console.error('로고 로드 실패', e));
+    }, [project]);
+
     if (!project) return null;
 
     const tasks = project.tasks || [];
@@ -1033,7 +1095,7 @@ const PrintPreviewModal: FC<{
     const pEnd = tasks.length ? new Date(Math.max(...tasks.map(t => new Date(t.endDate).getTime()))) : new Date();
     const spanDays = tasks.length ? getDaysBetween(pStart, pEnd) : 0;
     // 기간에 따라 간트 눈금을 일/주/월로 자동 선택 (칸이 너무 촘촘해지지 않도록)
-    const unit: 'day' | 'week' | 'month' = spanDays <= 31 ? 'day' : spanDays <= 190 ? 'week' : 'month';
+    const unit: 'day' | 'week' | 'month' = spanDays <= 14 ? 'day' : spanDays <= 140 ? 'week' : 'month';
 
     const cols: { start: Date; days: number }[] = [];
     if (tasks.length) {
@@ -1064,10 +1126,12 @@ const PrintPreviewModal: FC<{
         else groups.push({ key, label, span: 1 });
     });
     const colLabel = (c: { start: Date }) => unit === 'month' ? `${c.start.getMonth() + 1}월` : String(c.start.getDate());
+    const colFont = cols.length > 20 ? '5pt' : cols.length > 12 ? '5.5pt' : '7pt';
 
-    // 설정에서 등록한 파비콘을 로고로 사용 (없으면 회사명만 표기)
+    // 인쇄용 로고 > 파비콘 > 회사명 순으로 표기
     const logoEl = document.getElementById('app-favicon') as HTMLLinkElement | null;
-    const logoSrc = logoEl && logoEl.href.startsWith('data:image/') ? logoEl.href : null;
+    const faviconSrc = logoEl && logoEl.href.startsWith('data:image/') ? logoEl.href : null;
+    const logoSrc = logo || faviconSrc;
 
     // 담당 태스크가 많은 순으로 책임자·담당자, 참여 부서 집계
     const ownerCount = new Map<string, number>();
@@ -1180,7 +1244,7 @@ const PrintPreviewModal: FC<{
                                 <tr>
                                     <th>시작</th>
                                     <th>종료</th>
-                                    {cols.map((c, i) => <th key={i}>{colLabel(c)}</th>)}
+                                    {cols.map((c, i) => <th key={i} className="ps-colh" style={{ fontSize: colFont }}>{colLabel(c)}</th>)}
                                 </tr>
                             </thead>
                             <tbody>

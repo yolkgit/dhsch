@@ -47,6 +47,14 @@ export const saveFavicon = async (dataUrl: string | null) => {
   return res.json();
 };
 
+// 설정: 인쇄용 로고 (일정표 머리글에 사용)
+export const getPrintLogo = async (): Promise<{ dataUrl: string | null }> => (await fetch(`${API_BASE_URL}/print-logo`)).json();
+export const savePrintLogo = async (dataUrl: string | null) => {
+  const res = await fetch(`${API_BASE_URL}/print-logo`, { method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ dataUrl }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '로고 저장 실패');
+  return res.json();
+};
+
 // 관리자 비밀번호 (.env의 VITE_ADMIN_PASSWORD, 빌드 시점에 번들에 포함됨)
 const ADMIN_PASSWORD: string = import.meta.env.VITE_ADMIN_PASSWORD || '';
 export const hasAdminPassword = () => ADMIN_PASSWORD !== '';
