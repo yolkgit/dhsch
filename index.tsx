@@ -1010,7 +1010,9 @@ const ConfirmationModal: FC<{
 // --- 프로젝트 일정표 인쇄 (A4 가로) ---
 
 const PRINT_CSS = `
-#print-sheet { width: 297mm; min-height: 210mm; padding: 8mm; background:#fff; color:#111827; box-sizing:border-box;
+#print-sheet { --pad-t:8mm; --pad-r:8mm; --pad-b:8mm; --pad-l:20mm;   /* 왼쪽은 바인딩(구멍 뚫는) 여백 */
+    width: 297mm; min-height: 210mm; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l);
+    position: relative; background:#fff; color:#111827; box-sizing:border-box;
     font-family:'Pretendard', sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact;
     /* 미리보기에서 210mm 마다 쪽 경계선을 보여 준다(인쇄물에는 안 나옴) */
     background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(210mm - 1px), #cbd5e1 calc(210mm - 1px), #cbd5e1 210mm); }
@@ -1031,7 +1033,7 @@ const PRINT_CSS = `
 #print-sheet .pf-pname { font-size:12pt; font-weight:800; letter-spacing:-0.2pt; line-height:1.3; }
 #print-sheet .pf-pdesc { font-size:7pt; color:#475569; font-weight:700; margin-top:1mm; }
 #print-sheet .pf-v { font-weight:700; }
-#print-sheet table.ps-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+#print-sheet table.ps-table { width:100%; border-collapse:collapse; table-layout:fixed; margin-bottom:9mm; }
 #print-sheet table.ps-table th, #print-sheet table.ps-table td { border:0.4pt solid #94a3b8; padding:1mm 1.2mm;
     font-size:7.5pt; line-height:1.35; vertical-align:middle; word-break:break-word; }
 #print-sheet table.ps-table thead { display:table-header-group; }
@@ -1052,10 +1054,12 @@ const PRINT_CSS = `
 #print-sheet .ps-desc { font-size:7pt; color:#334155; }
 #print-sheet .ps-note { color:#475569; }
 #print-sheet .ps-empty { padding:10mm; text-align:center; color:#64748b; font-weight:700; }
-#print-sheet .ps-foot { margin-top:3mm; display:flex; justify-content:space-between; font-size:7pt; color:#64748b; font-weight:700; }
+#print-sheet .ps-foot { position:absolute; left:var(--pad-l); right:var(--pad-r); bottom:var(--pad-b); margin:0;
+    display:flex; justify-content:space-between; font-size:7pt; color:#64748b; font-weight:700;
+    border-top:0.3pt solid #cbd5e1; padding-top:1.5mm; }
 
 @media print {
-    @page { size: A4 landscape; margin: 8mm; }
+    @page { size: A4 landscape; margin: 8mm 8mm 8mm 20mm; }   /* 왼쪽 = 바인딩 여백 */
     html, body { position:static !important; overflow:visible !important; height:auto !important;
         width:auto !important; background:#fff !important; }
     #root { display:none !important; }
@@ -1064,7 +1068,8 @@ const PRINT_CSS = `
     .print-shell { position:static !important; max-width:none !important; width:auto !important; margin:0 !important;
         box-shadow:none !important; border:0 !important; border-radius:0 !important; background:#fff !important; }
     .print-body { max-height:none !important; overflow:visible !important; padding:0 !important; background:#fff !important; }
-    #print-sheet { width:100% !important; min-height:0 !important; padding:0 !important;
+    #print-sheet { --pad-t:0mm; --pad-r:0mm; --pad-b:0mm; --pad-l:0mm;
+        width:100% !important; min-height:193mm !important; padding:0 !important;
         box-shadow:none !important; background-image:none !important; }
     .no-print { display:none !important; }
 }`;
@@ -1153,7 +1158,7 @@ const PrintPreviewModal: FC<{
 
     const doneCount = tasks.filter(t => t.progress === 100).length;
     const avgProgress = tasks.length ? Math.round(tasks.reduce((s, t) => s + (t.progress || 0), 0) / tasks.length) : 0;
-    const ganttW = 83, descW = 65;
+    const GANTT_PCT = 29.537, DESC_PCT = 23.132;   // 전체 폭 대비 비율 (여백이 바뀌어도 유지)
 
     return createPortal(
         <div className="print-overlay fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-start justify-center p-4 overflow-auto" onClick={onClose}>
@@ -1173,9 +1178,9 @@ const PrintPreviewModal: FC<{
                     <div id="print-sheet" className="shadow-lg">
                         <table className="ps-form">
                             <colgroup>
-                                <col style={{ width: '34mm' }} /><col style={{ width: '14mm' }} /><col style={{ width: '99mm' }} />
-                                <col style={{ width: '16mm' }} /><col style={{ width: '26mm' }} /><col style={{ width: '8mm' }} />
-                                <col style={{ width: '28mm' }} /><col style={{ width: '28mm' }} /><col style={{ width: '28mm' }} />
+                                <col style={{ width: '12.100%' }} /><col style={{ width: '4.982%' }} /><col style={{ width: '35.231%' }} />
+                                <col style={{ width: '5.694%' }} /><col style={{ width: '9.253%' }} /><col style={{ width: '2.847%' }} />
+                                <col style={{ width: '9.964%' }} /><col style={{ width: '9.964%' }} /><col style={{ width: '9.965%' }} />
                             </colgroup>
                             <tbody>
                                 <tr>
@@ -1224,12 +1229,12 @@ const PrintPreviewModal: FC<{
                         ) : (
                         <table className="ps-table">
                             <colgroup>
-                                <col style={{ width: '7mm' }} /><col style={{ width: '44mm' }} />
-                                <col style={{ width: '15mm' }} /><col style={{ width: '15mm' }} />
-                                <col style={{ width: '16mm' }} /><col style={{ width: '16mm' }} />
-                                <col style={{ width: '9mm' }} /><col style={{ width: '11mm' }} />
-                                {cols.map((_, i) => <col key={i} style={{ width: `${ganttW / cols.length}mm` }} />)}
-                                <col style={{ width: `${descW}mm` }} />
+                                <col style={{ width: '2.491%' }} /><col style={{ width: '15.658%' }} />
+                                <col style={{ width: '5.338%' }} /><col style={{ width: '5.338%' }} />
+                                <col style={{ width: '5.694%' }} /><col style={{ width: '5.694%' }} />
+                                <col style={{ width: '3.203%' }} /><col style={{ width: '3.915%' }} />
+                                {cols.map((_, i) => <col key={i} style={{ width: `${GANTT_PCT / cols.length}%` }} />)}
+                                <col style={{ width: `${DESC_PCT}%` }} />
                             </colgroup>
                             <thead>
                                 <tr>
